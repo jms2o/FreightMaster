@@ -3,7 +3,7 @@ import {useEffect,useMemo,useState} from 'react';
 import {Copy,ExternalLink,ImagePlus,Plus,RefreshCw,Save,Trash2} from 'lucide-react';
 import {useLanguage} from '@/app/language';
 type Promotion=Record<string,any>;
-const empty=()=>({company_id:'freight-master',kind:'dedicated_route',template:'route',title_es:'',title_en:'',description_es:'',description_en:'',origin:'',destination:'',origins:[],equipment:'',cargo:'',frequency:'',starts_on:'',ends_on:'',rate_amount:'',rate_currency:'USD',rate_unit:'por viaje',dispatch_phone:'',dispatch_email:'',contact_extra:'',accepts_applications:true,status:'draft',featured:false,image_id:null});
+const empty=()=>({company_id:'freight-master',kind:'dedicated_route',template:'route',title_es:'',title_en:'',description_es:'',description_en:'',origin:'',destination:'',origins:[],equipment:'',cargo:'',frequency:'',starts_on:'',ends_on:'',rate_amount:'',rate_currency:'USD',rate_unit:'',dispatch_phone:'',dispatch_email:'',contact_extra:'',accepts_applications:true,status:'draft',featured:false,image_id:null});
 const statuses=['draft','scheduled','published','paused','expired','archived'];
 export default function Promotions(){
  const {locale}=useLanguage();const tx=(es:string,en:string)=>locale==='en'?en:es;const [items,setItems]=useState<Promotion[]>([]),[companies,setCompanies]=useState<Promotion[]>([]),[form,setForm]=useState<Promotion>(empty()),[file,setFile]=useState<File|null>(null),[editing,setEditing]=useState(false),[loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState(''),[query,setQuery]=useState(''),[filter,setFilter]=useState('all'),[page,setPage]=useState(0),[preview,setPreview]=useState(false);

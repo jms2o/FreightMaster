@@ -53,6 +53,20 @@ CREATE TABLE IF NOT EXISTS driver_application_documents (
  UNIQUE KEY application_document_kind (application_id,kind),
  CONSTRAINT document_application_owner FOREIGN KEY (application_id) REFERENCES driver_applications(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS driver_document_versions (
+ id CHAR(36) PRIMARY KEY, driver_id VARCHAR(30) NOT NULL, kind VARCHAR(30) NOT NULL,
+ company_id VARCHAR(40) NOT NULL DEFAULT '', filename VARCHAR(100) NOT NULL, mime_type VARCHAR(50) NOT NULL,
+ byte_size INT UNSIGNED NOT NULL, content MEDIUMBLOB NOT NULL, valid_until DATE NOT NULL,
+ created_at VARCHAR(40) NOT NULL, INDEX driver_versions_lookup(driver_id,kind,company_id,valid_until),
+ CONSTRAINT version_driver FOREIGN KEY(driver_id) REFERENCES drivers(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS driver_application_document_versions (
+ application_id CHAR(36) NOT NULL, document_id CHAR(36) NOT NULL, version_id CHAR(36) NOT NULL,
+ consented_at VARCHAR(40) NOT NULL, PRIMARY KEY(application_id,document_id),
+ CONSTRAINT reuse_application FOREIGN KEY(application_id) REFERENCES driver_applications(id),
+ CONSTRAINT reuse_document FOREIGN KEY(document_id) REFERENCES driver_application_documents(id),
+ CONSTRAINT reuse_version FOREIGN KEY(version_id) REFERENCES driver_document_versions(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TABLE IF NOT EXISTS companies (
  id VARCHAR(40) PRIMARY KEY, name VARCHAR(120) NOT NULL, dispatch_phone VARCHAR(40) NOT NULL DEFAULT '',
  dispatch_email VARCHAR(254) NOT NULL DEFAULT '', created_at VARCHAR(40) NOT NULL
@@ -69,7 +83,9 @@ CREATE TABLE IF NOT EXISTS admin_company_permissions (
  admin_user_id CHAR(36) NOT NULL, company_id VARCHAR(40) NOT NULL,
  can_create TINYINT NOT NULL DEFAULT 0, can_edit TINYINT NOT NULL DEFAULT 0,
  can_publish TINYINT NOT NULL DEFAULT 0, can_edit_rate TINYINT NOT NULL DEFAULT 0,
- can_archive TINYINT NOT NULL DEFAULT 0, PRIMARY KEY(admin_user_id,company_id),
+ can_archive TINYINT NOT NULL DEFAULT 0, can_view_applications TINYINT NOT NULL DEFAULT 0,
+ can_review_applications TINYINT NOT NULL DEFAULT 0, can_download_documents TINYINT NOT NULL DEFAULT 0,
+ PRIMARY KEY(admin_user_id,company_id),
  CONSTRAINT admin_company_user FOREIGN KEY(admin_user_id) REFERENCES admin_users(id),
  CONSTRAINT admin_company_company FOREIGN KEY(company_id) REFERENCES companies(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

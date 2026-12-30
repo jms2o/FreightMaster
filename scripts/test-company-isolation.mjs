@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {listApplications,downloadApplicationDocument,changeApplicationStatus,submitApplication} from '../lib/recruitment.ts';
 import {canReadApplication} from '../lib/application-authorization.ts';
+import {applicationScopeFromGrants} from '../lib/application-authorization.ts';
+const grants=[{company_id:'fm-logistics',can_view_applications:0,can_review_applications:0,can_download_documents:0},{company_id:'freight-master',can_view_applications:1,can_review_applications:0,can_download_documents:0}];
+assert.deepEqual(applicationScopeFromGrants(false,grants,'view').companyIds,['freight-master']);
+assert.deepEqual(applicationScopeFromGrants(false,grants,'review').companyIds,[]);
+assert.deepEqual(applicationScopeFromGrants(false,grants,'download').companyIds,[]);
 const sqlite=new DatabaseSync(':memory:');
 sqlite.exec(`CREATE TABLE promotions(id TEXT PRIMARY KEY,title_es TEXT);
  CREATE TABLE driver_applications(id TEXT PRIMARY KEY,name TEXT,email TEXT,phone TEXT,company TEXT,company_id TEXT,promotion_id TEXT,status TEXT,created_at TEXT,updated_at TEXT);
@@ -39,7 +44,7 @@ assert.equal((await downloadApplicationDocument(records[2].id,records[2].documen
 // Direct API submissions cannot bypass the official-insurance gate. All values here are fictional.
 const promotionId=crypto.randomUUID();let settings=null,writes=0;
 const fakeDb={prepare(sql){return {bind(){return {first:async()=>sql.includes('FROM promotions p')?{id:promotionId,company_id:'fm-logistics'}:settings,run:async()=>{writes++;return {success:true}}}}}}};
-const submission={...services,database:fakeDb,transaction:work=>work(fakeDb),allowSubmission:async()=>true};
+const submission={...services,database:fakeDb,transaction:work=>work(fakeDb),allowSubmission:async()=>true,driverIdentity:async()=>null};
 function request(){const form=new FormData();for(const [k,v] of Object.entries({name:'Fictional Driver',email:'fiction@example.test',phone:'5550000000',company:'Freight Master',promotion_id:promotionId,consent:'yes'}))form.set(k,v);for(const k of ['w9','authority','insurance','voided_check','cdl','registration'])form.set(k,new File(['%PDF-1.7\nFICTIONAL\n%%EOF'],'test.pdf',{type:'application/pdf'}));return new Request('https://example.test/api/applications',{method:'POST',body:form});}
 for(const value of [null,{certificate_holder:'',certificate_address:'',applications_enabled:0},{certificate_holder:'FICTIONAL',certificate_address:'',applications_enabled:1},{certificate_holder:'FICTIONAL',certificate_address:'FICTIONAL',applications_enabled:0}]){settings=value;assert.equal((await submitApplication(request(),submission)).status,409);assert.equal(writes,0);}
 settings={certificate_holder:'FICTIONAL FM HOLDER',certificate_address:'FICTIONAL FM ADDRESS',applications_enabled:1};assert.equal((await submitApplication(request(),submission)).status,201);

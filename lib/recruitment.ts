@@ -17,6 +17,7 @@ export type ApplicationStatus = typeof APPLICATION_STATUSES[number];
 export const STATUS_LABELS:Record<ApplicationStatus,string> = {new:'Nueva',reviewing:'En revisión',contacted:'Contactado',closed:'Cerrada'};
 export type RequirementKey = typeof DRIVER_REQUIREMENTS[number]['key'];
 type DocumentUpload = {kind:RequirementKey;filename:string;mime:string;bytes:Uint8Array};
+type SavedVersion={id:string;kind:RequirementKey;company_id:string;filename:string;mime_type:string;byte_size:number;content:Uint8Array;valid_until:string};
 export type ValidApplication = {name:string;email:string;phone:string;company:string;promotionId:string;documents:DocumentUpload[]};
 export type RecruitmentServices = {
   database:AppDatabase;
@@ -25,8 +26,9 @@ export type RecruitmentServices = {
   sameOrigin:(request:Request)=>boolean;
   allowSubmission:(request:Request)=>Promise<boolean>;
   readObject:(request:Request,maxBytes:number)=>Promise<Record<string,unknown>|null>;
-  applicationScope:()=>Promise<{root:boolean;companyIds:string[]}|null>;
-  canAccessApplication:(id:string)=>Promise<boolean>;
+  applicationScope:(action:'view'|'review'|'download')=>Promise<{root:boolean;companyIds:string[]}|null>;
+  canAccessApplication:(id:string,action:'review'|'download')=>Promise<boolean>;
+  driverIdentity:(request:Request)=>Promise<{id:string}|null>;
 };
 class ApplicationError extends Error {
   status:number;
@@ -61,9 +63,9 @@ function textField(form:FormData,key:string,max:number,required=true){
   if((required&&value.length<2)||value.length>max||/[\u0000-\u001f\u007f]/.test(value))throw new ApplicationError('Completa los datos de contacto con valores válidos.');
   return value;
 }
-export async function validateApplication(form:FormData):Promise<ValidApplication>{
+export async function validateApplication(form:FormData,reusableKinds=new Set<string>()):Promise<ValidApplication>{
   if(form.get('website'))throw new ApplicationError('No se pudo procesar la solicitud.');
-  const allowed=new Set(['name','email','phone','company','promotion_id','consent','website',...DRIVER_REQUIREMENTS.map(r=>r.key)]);
+  const allowed=new Set(['name','email','phone','company','promotion_id','consent','website','reuse_consent','save_documents',...DRIVER_REQUIREMENTS.flatMap(r=>[r.key,`valid_until_${r.key}`])]);
   for(const key of form.keys())if(!allowed.has(key))throw new ApplicationError('La solicitud contiene campos no permitidos.');
   const name=textField(form,'name',100),email=textField(form,'email',254),phone=textField(form,'phone',40),company=textField(form,'company',150,false);
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!/^[+\d().\s-]{7,40}$/.test(phone)||phone.replace(/\D/g,'').length<7)throw new ApplicationError('Revisa el correo y el teléfono de contacto.');
@@ -71,6 +73,7 @@ export async function validateApplication(form:FormData):Promise<ValidApplicatio
   const documents:DocumentUpload[]=[];
   for(const requirement of DRIVER_REQUIREMENTS){
     const entries=form.getAll(requirement.key),file=entries[0];
+    if(reusableKinds.has(requirement.key)&&(entries.length===0||(entries.length===1&&file instanceof File&&file.size===0)))continue;
     if(entries.length!==1||!(file instanceof File)||file.size===0)throw new ApplicationError(`Adjunta el documento ${requirement.label}.`);
     if(file.size>MAX_DOCUMENT_BYTES)throw new ApplicationError(`${requirement.label}: el máximo por archivo es 3 MB.`,413);
     const bytes=new Uint8Array(await file.arrayBuffer());
@@ -90,21 +93,39 @@ export async function submitApplication(request:Request,services:RecruitmentServ
   if(!services.sameOrigin(request))return json({error:'Solicitud no permitida.'},403);
   try{
     if(!await services.allowSubmission(request))return json({error:'Has alcanzado el límite de solicitudes. Intenta más tarde.'},429);
-    const application=await validateApplication(await limitedFormData(request));
+    const form=await limitedFormData(request);
+    const requestedPromotion=textField(form,'promotion_id',36,false);
+    if(requestedPromotion&&!uuidPattern.test(requestedPromotion))throw new ApplicationError('La promoción no es válida.');
     let promotion:{id:string;company_id:string;company_name:string;title_es:string}|null=null;
-    if(application.promotionId){
-      promotion=await services.database.prepare("SELECT p.id,p.company_id,c.name AS company_name,p.title_es FROM promotions p JOIN companies c ON c.id=p.company_id WHERE p.id=? AND p.accepts_applications=1 AND p.status='published' AND (p.starts_on='' OR p.starts_on<=UTC_DATE()) AND (p.ends_on='' OR p.ends_on>=UTC_DATE())").bind(application.promotionId).first<{id:string;company_id:string;company_name:string;title_es:string}>();
+    if(requestedPromotion){
+      promotion=await services.database.prepare("SELECT p.id,p.company_id,c.name AS company_name,p.title_es FROM promotions p JOIN companies c ON c.id=p.company_id WHERE p.id=? AND p.accepts_applications=1 AND p.status='published' AND (p.starts_on='' OR p.starts_on<=UTC_DATE()) AND (p.ends_on='' OR p.ends_on>=UTC_DATE())").bind(requestedPromotion).first<{id:string;company_id:string;company_name:string;title_es:string}>();
       if(!promotion)return json({error:'Esta oportunidad ya no recibe postulaciones.'},410);
     }
+    const recipient=promotion?.company_id||'freight-master',driver=await services.driverIdentity(request);
+    const reuse=form.get('reuse_consent')==='yes';
+    if(reuse&&!driver)throw new ApplicationError('Inicia sesión como chofer para reutilizar documentos.',403);
+    const saved=new Map<string,SavedVersion>();
+    if(reuse&&driver)for(const requirement of DRIVER_REQUIREMENTS){
+      const companyId=requirement.key==='insurance'?recipient:'';
+      const version=await services.database.prepare('SELECT id,kind,company_id,filename,mime_type,byte_size,content,valid_until FROM driver_document_versions WHERE driver_id=? AND kind=? AND company_id=? AND valid_until>=UTC_DATE() ORDER BY created_at DESC LIMIT 1').bind(driver.id,requirement.key,companyId).first<SavedVersion>();
+      if(version)saved.set(requirement.key,version);
+    }
+    const application=await validateApplication(form,new Set(saved.keys()));
+    const save=form.get('save_documents')==='yes';
+    if(save&&!driver)throw new ApplicationError('Inicia sesión como chofer para guardar versiones de documentos.',403);
+    const today=new Date().toISOString().slice(0,10);
+    if(save)for(const document of application.documents){const until=textField(form,`valid_until_${document.kind}`,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(until)||until<today||Number.isNaN(Date.parse(until)))throw new ApplicationError('Indica la vigencia de cada documento que deseas guardar.');}
     const id=crypto.randomUUID(),created=new Date().toISOString();
     await services.transaction(async database=>{
-      const recipient=promotion?.company_id||'freight-master';
       const insurance=await database.prepare('SELECT certificate_holder,certificate_address,applications_enabled FROM company_insurance_settings WHERE company_id=?').bind(recipient).first<{certificate_holder:string;certificate_address:string;applications_enabled:number}>();
       if(!insurance||insurance.applications_enabled!==1||!insurance.certificate_holder.trim()||!insurance.certificate_address.trim())throw new ApplicationError('Postulación deshabilitada: faltan los datos oficiales de seguro de la empresa. / Applications disabled: official company insurance details are missing.',409);
       await database.prepare('INSERT INTO driver_applications(id,name,email,phone,company,status,consented_at,created_at,updated_at,company_id,promotion_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(id,application.name,application.email,application.phone,application.company,'new',created,created,created,recipient,promotion?.id||null).run();
       for(const document of application.documents){
-        await database.prepare('INSERT INTO driver_application_documents(id,application_id,kind,filename,mime_type,byte_size,content,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),id,document.kind,document.filename,document.mime,document.bytes.byteLength,Buffer.from(document.bytes),created).run();
+        const documentId=crypto.randomUUID();
+        await database.prepare('INSERT INTO driver_application_documents(id,application_id,kind,filename,mime_type,byte_size,content,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(documentId,id,document.kind,document.filename,document.mime,document.bytes.byteLength,Buffer.from(document.bytes),created).run();
+        if(save&&driver){const versionId=crypto.randomUUID(),companyId=document.kind==='insurance'?recipient:'';await database.prepare('INSERT INTO driver_document_versions(id,driver_id,kind,company_id,filename,mime_type,byte_size,content,valid_until,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(versionId,driver.id,document.kind,companyId,document.filename,document.mime,document.bytes.byteLength,Buffer.from(document.bytes),form.get(`valid_until_${document.kind}`),created).run();await database.prepare('INSERT INTO driver_application_document_versions(application_id,document_id,version_id,consented_at) VALUES(?,?,?,?)').bind(id,documentId,versionId,created).run();}
       }
+      for(const requirement of DRIVER_REQUIREMENTS){if(application.documents.some(document=>document.kind===requirement.key))continue;const version=saved.get(requirement.key);if(!version)throw new ApplicationError('Falta un documento vigente.',409);const documentId=crypto.randomUUID();await database.prepare('INSERT INTO driver_application_documents(id,application_id,kind,filename,mime_type,byte_size,content,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(documentId,id,version.kind,version.filename,version.mime_type,version.byte_size,Buffer.from(version.content),created).run();await database.prepare('INSERT INTO driver_application_document_versions(application_id,document_id,version_id,consented_at) VALUES(?,?,?,?)').bind(id,documentId,version.id,created).run();}
     });
     return json({ok:true,reference:id.toUpperCase()},201);
   }catch(error){return json({error:error instanceof ApplicationError?error.message:'No pudimos guardar la solicitud. Tus documentos no se han confirmado; intenta nuevamente.'},error instanceof ApplicationError?error.status:503);}
@@ -112,7 +133,7 @@ export async function submitApplication(request:Request,services:RecruitmentServ
 export async function listApplications(services:RecruitmentServices,promotionId='',unassigned=false){
   try{
     if(!await services.isAdmin())return json({error:'Acceso restringido.'},403);
-    const scope=await services.applicationScope();if(!scope)return json({error:'Acceso restringido.'},403);
+    const scope=await services.applicationScope('view');if(!scope)return json({error:'Acceso restringido.'},403);
     if(unassigned&&!scope.root)return json({error:'Acceso restringido.'},403);
     if(promotionId&&!uuidPattern.test(promotionId))return json({error:'Publicación no válida.'},400);
     let sql='SELECT a.id,a.name,a.email,a.phone,a.company,a.status,a.created_at,a.updated_at,p.title_es AS promotion_title FROM driver_applications a LEFT JOIN promotions p ON p.id=a.promotion_id';const values:unknown[]=[];const where:string[]=[];
@@ -130,7 +151,7 @@ export async function changeApplicationStatus(request:Request,services:Recruitme
     if(!await services.isAdmin())return json({error:'Acceso restringido.'},403);
     const body=await services.readObject(request,1000);
     if(!body||typeof body.id!=='string'||!uuidPattern.test(body.id)||!APPLICATION_STATUSES.includes(body.status as ApplicationStatus))return json({error:'Estado o solicitud no válidos.'},400);
-    if(!await services.canAccessApplication(body.id))return json({error:'Acceso restringido.'},403);
+    if(!await services.canAccessApplication(body.id,'review'))return json({error:'Acceso restringido.'},403);
     const exists=await services.database.prepare('SELECT id FROM driver_applications WHERE id=?').bind(body.id).first();
     if(!exists)return json({error:'Solicitud no encontrada.'},404);
     await services.database.prepare('UPDATE driver_applications SET status=?,updated_at=? WHERE id=?').bind(body.status,new Date().toISOString(),body.id).run();
@@ -141,7 +162,7 @@ export async function downloadApplicationDocument(applicationId:string,documentI
   try{
     if(!await services.isAdmin())return json({error:'Acceso restringido.'},403);
     if(!uuidPattern.test(applicationId)||!uuidPattern.test(documentId))return json({error:'Documento no encontrado.'},404);
-    if(!await services.canAccessApplication(applicationId))return json({error:'Acceso restringido.'},403);
+    if(!await services.canAccessApplication(applicationId,'download'))return json({error:'Acceso restringido.'},403);
     const document=await services.database.prepare('SELECT filename,mime_type,content FROM driver_application_documents WHERE id=? AND application_id=?').bind(documentId,applicationId).first<{filename:string;mime_type:string;content:Uint8Array}>();
     if(!document)return json({error:'Documento no encontrado.'},404);
     const filename=/^[a-z_]+\.(pdf|png|jpg)$/.test(document.filename)?document.filename:'documento';

@@ -20,7 +20,7 @@ const database={prepare(sql){
   bind(...bound){return call(bound);},
  });return call();
 }};
-const services={database,isAdmin:async()=>admin,sameOrigin:request=>permittedOrigin(request,'https://freight.test'),allowSubmission:async()=>!limited,readObject,applicationScope:async()=>({root:true,companyIds:[]}),canAccessApplication:async()=>true,
+const services={database,isAdmin:async()=>admin,sameOrigin:request=>permittedOrigin(request,'https://freight.test'),allowSubmission:async()=>!limited,driverIdentity:async()=>null,readObject,applicationScope:async()=>({root:true,companyIds:[]}),canAccessApplication:async()=>true,
  async transaction(work){sqlite.exec('BEGIN');try{const result=await work(database);sqlite.exec('COMMIT');return result;}catch(error){sqlite.exec('ROLLBACK');throw error;}}
 };
 const pdf=new TextEncoder().encode('%PDF-1.7\nSynthetic test document\n%%EOF');

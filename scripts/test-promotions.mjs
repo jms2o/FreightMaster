@@ -4,7 +4,7 @@ import {submitApplication} from '../lib/recruitment.ts';
 const promotionId='11111111-1111-4111-8111-111111111111';
 const statements=[];
 const database={prepare(sql){return {bind(...values){return {first:async()=>sql.includes('FROM company_insurance_settings')?{certificate_holder:'FICTIONAL HOLDER',certificate_address:'FICTIONAL ADDRESS',applications_enabled:1}:sql.includes('FROM promotions p')?{id:promotionId,company_id:'fm-logistics',company_name:'FM Logistics Corp',title_es:'Ruta Charleston'}:null,run:async()=>{statements.push({sql,values});return {success:true}},all:async()=>({results:[]})}}}}};
-const services={database,transaction:async work=>work(database),isAdmin:async()=>true,sameOrigin:()=>true,allowSubmission:async()=>true,readObject:async()=>({}),applicationScope:async()=>({root:true,companyIds:[]}),canAccessApplication:async()=>true};
+const services={database,transaction:async work=>work(database),isAdmin:async()=>true,sameOrigin:()=>true,allowSubmission:async()=>true,driverIdentity:async()=>null,readObject:async()=>({}),applicationScope:async()=>({root:true,companyIds:[]}),canAccessApplication:async()=>true};
 function png(){return new File([new Uint8Array([137,80,78,71,13,10,26,10])],'driver.png',{type:'image/png'});}
 const form=new FormData();
 form.set('name','Chofer de prueba');form.set('email','driver@example.com');form.set('phone','+1 555 555 5555');form.set('company','Valor manipulado por cliente');form.set('promotion_id',promotionId);form.set('consent','yes');

@@ -31,6 +31,10 @@ async function initialize(){
       const [rows]=await connection().execute('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?',['driver_applications',column]);
       if(!(rows as unknown[]).length)await connection().query(`ALTER TABLE driver_applications ADD COLUMN ${column} ${type}`);
     }
+    for(const column of ['can_view_applications','can_review_applications','can_download_documents'] as const){
+      const [rows]=await connection().execute('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?',['admin_company_permissions',column]);
+      if(!(rows as unknown[]).length)await connection().query(`ALTER TABLE admin_company_permissions ADD COLUMN ${column} TINYINT NOT NULL DEFAULT 0`);
+    }
   })().catch(error=>{initialized=undefined;throw error});}
   return initialized;
 }
