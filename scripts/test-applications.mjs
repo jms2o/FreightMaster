@@ -6,7 +6,10 @@ import {DRIVER_REQUIREMENTS,MAX_APPLICATION_BYTES,MAX_DOCUMENT_BYTES,submitAppli
 
 const sqlite=new DatabaseSync(':memory:');
 sqlite.exec(`PRAGMA foreign_keys=ON;
- CREATE TABLE driver_applications(id TEXT PRIMARY KEY,name TEXT,email TEXT,phone TEXT,company TEXT,status TEXT,consented_at TEXT,created_at TEXT,updated_at TEXT);
+ CREATE TABLE driver_applications(id TEXT PRIMARY KEY,name TEXT,email TEXT,phone TEXT,company TEXT,status TEXT,consented_at TEXT,created_at TEXT,updated_at TEXT,company_id TEXT,promotion_id TEXT);
+ CREATE TABLE promotions(id TEXT PRIMARY KEY,title_es TEXT);
+ CREATE TABLE company_insurance_settings(company_id TEXT,certificate_holder TEXT,certificate_address TEXT,applications_enabled INTEGER);
+ INSERT INTO company_insurance_settings VALUES ('freight-master','TEST HOLDER','TEST ADDRESS',1);
  CREATE TABLE driver_application_documents(id TEXT PRIMARY KEY,application_id TEXT REFERENCES driver_applications(id),kind TEXT,filename TEXT,mime_type TEXT,byte_size INTEGER,content BLOB,created_at TEXT,UNIQUE(application_id,kind));`);
 let failDocument=false,admin=false,limited=false;
 const database={prepare(sql){
@@ -17,7 +20,7 @@ const database={prepare(sql){
   bind(...bound){return call(bound);},
  });return call();
 }};
-const services={database,isAdmin:async()=>admin,sameOrigin:request=>permittedOrigin(request,'https://freight.test'),allowSubmission:async()=>!limited,readObject,
+const services={database,isAdmin:async()=>admin,sameOrigin:request=>permittedOrigin(request,'https://freight.test'),allowSubmission:async()=>!limited,driverIdentity:async()=>null,readObject,applicationScope:async()=>({root:true,companyIds:[]}),canAccessApplication:async()=>true,
  async transaction(work){sqlite.exec('BEGIN');try{const result=await work(database);sqlite.exec('COMMIT');return result;}catch(error){sqlite.exec('ROLLBACK');throw error;}}
 };
 const pdf=new TextEncoder().encode('%PDF-1.7\nSynthetic test document\n%%EOF');

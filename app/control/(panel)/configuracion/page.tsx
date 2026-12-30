@@ -1,2 +1,4 @@
 import Itineraries from '../../itineraries';
-export default function Page(){return <Itineraries view="settings"/>;}
+import {principalAdmin} from '@/lib/module-access';
+import {notFound} from 'next/navigation';
+export default async function Page(){if(!await principalAdmin())notFound();return <Itineraries view="settings"/>;}

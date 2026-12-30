@@ -1,2 +1,4 @@
 import AdminUsers from '../../admin-users';
-export default function Page(){return <AdminUsers/>;}
+import {principalAdmin} from '@/lib/module-access';
+import {notFound} from 'next/navigation';
+export default async function Page(){if(!await principalAdmin())notFound();return <AdminUsers/>;}
