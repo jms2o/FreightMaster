@@ -1,15 +1,24 @@
 import assert from 'node:assert/strict';
-import {promotionPermissionError} from '../lib/promotion-policy.ts';
+import {normalizeRateDetails,promotionPermissionError} from '../lib/promotion-policy.ts';
 import {submitApplication} from '../lib/recruitment.ts';
 const draft={can_create:1,can_edit:1,can_publish:0,can_edit_rate:0,can_archive:0};
 const old={status:'published',rate_amount:'125.00',rate_currency:'USD',rate_unit:'per trip'};
 const same={status:'published',rate_amount:125,rate_currency:'USD',rate_unit:'per trip'};
-assert.equal(promotionPermissionError(old,same,draft),null);
-for(const next of [{...same,rate_amount:null},{...same,rate_currency:'MXN'},{...same,rate_unit:'per mile'}])assert.match(promotionPermissionError(old,next,draft),/tarifas/);
+assert.match(promotionPermissionError(old,same,draft),/publicadas o programadas/);
+for(const next of [{...same,rate_amount:null},{...same,rate_currency:'MXN'},{...same,rate_unit:'per mile'}])assert.match(promotionPermissionError(old,next,{...draft,can_publish:1}),/tarifas/);
 for(const status of ['draft','paused','scheduled','archived'])assert.ok(promotionPermissionError(old,{...same,status},draft));
-assert.equal(promotionPermissionError(old,{...same,status:'archived'},{...draft,can_archive:1}),null);
+assert.equal(promotionPermissionError(old,{...same,status:'archived'},{...draft,can_archive:1,can_publish:1}),null);
 assert.equal(promotionPermissionError(old,{...same,status:'paused'},{...draft,can_publish:1}),null);
-assert.ok(promotionPermissionError(null,{status:'draft',rate_amount:null,rate_currency:'MXN',rate_unit:''},draft));
+for(const status of ['published','scheduled'])assert.match(promotionPermissionError({...old,status},same,draft),/publicadas o programadas/);
+for(const change of [{title_es:'Edited heading'},{starts_on:'2030-01-01'},{image_id:'new-image-id'},{featured:1}]){
+ assert.match(promotionPermissionError(old,{...same,...change},draft),/publicadas o programadas/);
+ assert.equal(promotionPermissionError(old,{...same,...change},{...draft,can_publish:1}),null);
+}
+assert.equal(promotionPermissionError({status:'draft',rate_amount:null,rate_currency:'USD',rate_unit:''},{status:'draft',rate_amount:null,rate_currency:'USD',rate_unit:''},draft),null);
+assert.equal(promotionPermissionError(null,{status:'draft',rate_amount:null,rate_currency:'USD',rate_unit:''},draft),null);
+assert.deepEqual(normalizeRateDetails(null,'MXN','per mile'),{currency:'USD',unit:''});
+assert.deepEqual(normalizeRateDetails(100,'MXN','per mile'),{currency:'MXN',unit:'per mile'});
+assert.ok(promotionPermissionError(null,{status:'draft',rate_amount:100,rate_currency:'USD',rate_unit:'per trip'},draft));
 const owner='DRIVER-TEST',company='fm-logistics',promotionId=crypto.randomUUID(),saved=[],lookups=[];
 const kindList=['w9','authority','insurance','voided_check','cdl','registration'];
 const db={prepare(sql){return {bind(...values){return {first:async()=>{

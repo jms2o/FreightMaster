@@ -3,7 +3,7 @@ import {cookies} from 'next/headers';
 import type {AppDatabase} from './database';
 import {db,admin,sameOrigin} from './access';
 import {databaseTransaction} from './database';
-import {promotionPermissionError} from './promotion-policy';
+import {normalizeRateDetails,promotionPermissionError} from './promotion-policy';
 import {writePromotion} from './promotion-write';
 import {applicationScopeFromGrants} from './application-authorization';
 import {readObject} from './api-input';
@@ -39,7 +39,7 @@ export async function getPublicPromotion(slug:string){try{await activateSchedule
 export async function managePromotions(request:Request){
  const database=db();if(request.method!=='GET'&&!sameOrigin(request))return json({error:'Solicitud no permitida.'},403);const p=await permissions(database);if(!p)return json({error:'Acceso restringido.'},403);
  if(request.method==='GET'){
-  try{await activateScheduled(database);const rows=p.root?await database.prepare('SELECT p.*,c.name AS company_name,(SELECT COUNT(*) FROM driver_applications a WHERE a.promotion_id=p.id) AS applications_count FROM promotions p JOIN companies c ON c.id=p.company_id ORDER BY p.updated_at DESC LIMIT 300').all():p.rows.length?await database.prepare('SELECT p.*,c.name AS company_name,(SELECT COUNT(*) FROM driver_applications a WHERE a.promotion_id=p.id) AS applications_count FROM promotions p JOIN companies c ON c.id=p.company_id WHERE p.company_id IN ('+p.rows.map(()=>'?').join(',')+') ORDER BY p.updated_at DESC LIMIT 300').bind(...p.rows.map(r=>r.company_id)).all():{results:[]};const allowed=p.root?await database.prepare('SELECT id,name,dispatch_phone,dispatch_email FROM companies ORDER BY name').all():p.rows.length?await database.prepare('SELECT id,name,dispatch_phone,dispatch_email FROM companies WHERE id IN ('+p.rows.map(()=>'?').join(',')+') ORDER BY name').bind(...p.rows.map(r=>r.company_id)).all():{results:[]};return json({promotions:rows.results,companies:allowed.results});}catch{return json({error:'No se pudieron cargar las publicaciones.'},503);}
+  try{await activateScheduled(database);const rows=p.root?await database.prepare('SELECT p.*,c.name AS company_name,(SELECT COUNT(*) FROM driver_applications a WHERE a.promotion_id=p.id) AS applications_count FROM promotions p JOIN companies c ON c.id=p.company_id ORDER BY p.updated_at DESC LIMIT 300').all():p.rows.length?await database.prepare('SELECT p.*,c.name AS company_name,(SELECT COUNT(*) FROM driver_applications a WHERE a.promotion_id=p.id) AS applications_count FROM promotions p JOIN companies c ON c.id=p.company_id WHERE p.company_id IN ('+p.rows.map(()=>'?').join(',')+') ORDER BY p.updated_at DESC LIMIT 300').bind(...p.rows.map(r=>r.company_id)).all():{results:[]};const allowed=p.root?await database.prepare('SELECT id,name,dispatch_phone,dispatch_email FROM companies ORDER BY name').all():p.rows.length?await database.prepare('SELECT id,name,dispatch_phone,dispatch_email FROM companies WHERE id IN ('+p.rows.map(()=>'?').join(',')+') ORDER BY name').bind(...p.rows.map(r=>r.company_id)).all():{results:[]};return json({promotions:rows.results,companies:allowed.results,permissions:p.rows,root:p.root});}catch{return json({error:'No se pudieron cargar las publicaciones.'},503);}
  }
  let body:Record<string,unknown>|null=null;let image:File|null=null;
  try{if(request.headers.get('content-type')?.includes('multipart/form-data')){const form=await request.formData();const raw=form.get('data');body=typeof raw==='string'?JSON.parse(raw):null;const entry=form.get('image');image=entry instanceof File&&entry.size?entry:null;}else body=await readObject(request,25000);}catch{return json({error:'No se pudo leer la publicación.'},400);}
@@ -52,7 +52,7 @@ export async function managePromotions(request:Request){
  const titleEs=String(body.title_es||'').trim(),titleEn=String(body.title_en||'').trim();if(!titleEs||!titleEn||titleEs.length>180||titleEn.length>180)return json({error:'Escribe el título en español e inglés.'},400);
  const text=(key:string,max=500)=>{const value=String(body[key]??'').trim();return value.slice(0,max)};
  const origins=Array.isArray(body.origins)?body.origins.slice(0,20).map(v=>String(v).slice(0,180)):[];const starts=text('starts_on',10),ends=text('ends_on',10);if(starts&&!/^\d{4}-\d{2}-\d{2}$/.test(starts)||ends&&!/^\d{4}-\d{2}-\d{2}$/.test(ends)||status==='scheduled'&&!starts)return json({error:'Revisa las fechas de vigencia.'},400);
- const currency=text('rate_currency',3)||'USD',unit=text('rate_unit',40);
+ const {currency,unit}=normalizeRateDetails(rate,text('rate_currency',3),text('rate_unit',40));
  const granted=p.root?{can_create:1,can_edit:1,can_publish:1,can_edit_rate:1,can_archive:1}:p.rows.find(row=>row.company_id===company)||{can_create:0,can_edit:0,can_publish:0,can_edit_rate:0,can_archive:0};
  const permissionError=promotionPermissionError(existing,{status,rate_amount:rate,rate_currency:currency,rate_unit:unit},granted);
  if(permissionError)return json({error:permissionError},403);
@@ -70,9 +70,15 @@ export async function managePromotions(request:Request){
  const now=new Date().toISOString(),imageId=uploaded?.id||(body.image_id===null?null:existing?.image_id||null);
  const vals=[company,slug,text('kind',32)||'dedicated_route',text('template',32)||'route',titleEs,titleEn,text('description_es',5000),text('description_en',5000),text('origin',180),text('destination',180),JSON.stringify(origins),text('equipment',120),text('cargo',180),text('frequency',120),starts,ends,rate,currency,unit,text('dispatch_phone',40),text('dispatch_email',254),text('contact_extra',1000),body.accepts_applications?1:0,status,body.featured?1:0,imageId,now];
  try{
-  await databaseTransaction(transaction=>writePromotion(transaction,{id,company,existing,vals,uploaded,now,imageId,userId:p.root?null:p.userId||null,status,rate,currency,unit}));
+  await databaseTransaction(async transaction=>{
+   const latest=existing?await transaction.prepare('SELECT company_id,image_id,status,rate_amount,rate_currency,rate_unit FROM promotions WHERE id=? FOR UPDATE').bind(id).first<typeof existing>():null;
+   if(existing&&(!latest||latest.company_id!==company))throw Error('conflict');
+   const currentPermission=promotionPermissionError(latest,{status,rate_amount:rate,rate_currency:currency,rate_unit:unit},granted);
+   if(currentPermission)throw Error('permission');
+   return writePromotion(transaction,{id,company,existing:latest,vals,uploaded,now,imageId,userId:p.root?null:p.userId||null,status,rate,currency,unit});
+  });
   return json({ok:true,id,slug},existing?200:201);
- }catch{return json({error:'No se pudo guardar la publicación.'},503);}
+ }catch(error){return error instanceof Error&&error.message==='permission'?json({error:'La publicación cambió; vuelve a cargarla antes de editar.'},403):json({error:'No se pudo guardar la publicación.'},503);}
 }
 export async function media(id:string){
  if(!uuid.test(id))return json({error:'Imagen no encontrada.'},404);

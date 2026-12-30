@@ -172,4 +172,26 @@ Los choferes registrados pueden iniciar sesión con su ID y PIN, enviar document
 
 Las dos empresas tienen Certificate Holders distintos. La postulación de FM Logistics permanece deshabilitada hasta que se registren sus datos oficiales y se active explícitamente `company_insurance_settings`. Nunca uses los valores ficticios de las pruebas para esa configuración.
 
-`test-promotion-write.mjs` comprueba en una base SQLite temporal el orden de inserción frente a la clave foránea, la reversión transaccional, la conservación de la imagen anterior y la estabilidad del slug. Para verificar MySQL en staging, configura una base exclusiva con `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` y `APP_URL`, aplica la rama de revisión y crea únicamente usuarios, anuncios y PDF ficticios. Comprueba creación con imagen, sustitución y rollback ante una falla inducida, enlaces permanentes, permisos separados, descargas cruzadas y versiones de seguro por empresa. Repite `pnpm run typecheck`, `pnpm test` y `pnpm run build` antes de revisar el PR. No se ha ejecutado esta prueba de staging desde el entorno de desarrollo sin credenciales MySQL.
+`test-promotion-write.mjs` comprueba en una base SQLite temporal el orden de inserción frente a la clave foránea, la reversión transaccional, la conservación de la imagen anterior y la estabilidad del slug. Para verificar MySQL en staging, usa una base exclusiva y los comandos al final de este documento. Repite `pnpm run typecheck`, `pnpm test` y `pnpm run build` antes de revisar el PR. La prueba MySQL se ejecutó el 30 de diciembre de 2026 sobre una base separada creada para staging, con datos ficticios y rollback; la base vinculada al despliegue de `main` no se modificó.
+
+## Acceso por módulo y empresa
+
+La migración crea `admin_module_permissions` y agrega de forma aditiva `drivers.company_id` y `quotes.recipient_company_id`. Los valores anteriores quedan `NULL`: solo la cuenta principal puede verlos o modificarlos. No se atribuyen por el nombre escrito por un chofer o cliente. Los choferes nuevos se registran para una empresa elegida por un administrador autorizado. Las cotizaciones nuevas del formulario público de Freight Master se vinculan a `freight-master` en el servidor; un valor enviado por el navegador no cambia ese destino. Los itinerarios heredan la empresa del chofer asignado y el servidor comprueba tanto la parada anterior como el chofer de destino al editar.
+
+Las cuentas personales no reciben permisos de choferes, itinerarios, cotizaciones, usuarios ni ajustes por tener acceso a promociones. `can_view` y `can_manage` se conceden por separado para `drivers`, `itineraries` y `quotes`. La gestión de usuarios y los ajustes del asistente público siguen reservados a la cuenta principal porque esos ajustes históricos son globales. El menú y las páginas ocultan los módulos no concedidos; las API verifican los mismos permisos. Ejemplo para un operador de itinerarios de Freight Master:
+
+```sql
+INSERT INTO admin_module_permissions
+  (admin_user_id, company_id, module_name, can_view, can_manage)
+VALUES
+  ('PEGA_AQUI_EL_ID', 'freight-master', 'itineraries', 1, 1)
+ON DUPLICATE KEY UPDATE can_view=VALUES(can_view), can_manage=VALUES(can_manage);
+```
+
+Si necesita ver la lista de choferes para asignar paradas, `itineraries.can_view` ya permite consultar sus nombres e identificadores de esa empresa. Para administrar altas y accesos de choferes, concede además `drivers` con `can_view=1, can_manage=1`. Para cotizaciones, concede `quotes` con `can_view=1`; el formulario público es el único creador de cotizaciones. Revisa filas existentes antes de conceder acceso. La migración no cambia el seguro ni habilita solicitudes de FM Logistics.
+
+Las publicaciones `published` y `scheduled` requieren `can_publish` incluso cuando se modifica únicamente texto, imagen, fecha o visibilidad. Un operador con permisos de borrador puede crear y editar anuncios `draft`, o duplicar uno para trabajar en una nueva copia. Una tarifa vacía normaliza moneda y unidad; la unidad no se exige sin precio. La política se comprueba de nuevo dentro de la transacción con bloqueo de la fila para evitar una edición simultánea después de publicar.
+
+Para comprobar en staging, usa registros y documentos ficticios de ambas empresas y uno histórico sin empresa. Verifica que un operador de promociones sin filas en `admin_module_permissions` recibe 403 en `/api/control`, `/api/itinerary`, `/api/control/admin-users` y sus páginas; que los usuarios de FM Logistics no ven ni alteran datos de Freight Master; y que la cuenta principal conserva la cola histórica. `scripts/test-module-access.mjs` cubre estas rutas con SQLite y datos ficticios, pero **no sustituye** la ejecución contra MySQL de staging.
+
+`pnpm staging:verify` aplica las migraciones aditivas a la base indicada por `STAGING_DB_HOST`, `STAGING_DB_PORT` (opcional), `STAGING_DB_USER`, `STAGING_DB_PASSWORD` y `STAGING_DB_NAME`, con `STAGING_CONFIRM=fictional-only`. Usa una base exclusiva de staging. El script comprueba columnas, permisos, claves foráneas, expedientes ficticios, cola histórica y aislamiento de consultas; inserta datos solo dentro de una transacción que revierte y verifica que no queden registros de prueba. No configures estas variables hacia producción.

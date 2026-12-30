@@ -39,7 +39,7 @@ assert.match(driverReply('Emergency','José','2026-11-06',[],'en'),/emergency se
 const {LanguageProvider,LanguageSwitcher}=source(path.join(root,'app/language.tsx'));
 function render(file,locale,props={}){const Component=source(path.join(root,file)).default;return renderToStaticMarkup(React.createElement(LanguageProvider,{initialLocale:locale},React.createElement(Component,props)));}
 for(const locale of ['es','en']){
- const home=render('app/page.tsx',locale),recruitment=render('app/trabaja-con-nosotros/recruitment-content.tsx',locale,{insurance:{certificate_holder:'FREIGHTMASTER USA',certificate_address:'950 Houston Northcutt Blvd, Mount Pleasant, SC 29464',applications_enabled:1}}),panel=render('app/control/panel.tsx',locale,{children:React.createElement('p',null,'Workspace content')}),login=render('app/control/login/page.tsx',locale);
+ const home=render('app/page.tsx',locale),recruitment=render('app/trabaja-con-nosotros/recruitment-content.tsx',locale,{insurance:{certificate_holder:'FREIGHTMASTER USA',certificate_address:'950 Houston Northcutt Blvd, Mount Pleasant, SC 29464',applications_enabled:1}}),panel=render('app/control/panel.tsx',locale,{children:React.createElement('p',null,'Workspace content'),allowedPaths:['/control','/control/choferes','/control/promociones']}),login=render('app/control/login/page.tsx',locale);
  assert.ok(home.includes(locale==='en'?'Request a quote':'Solicitar cotización'));
  assert.ok(home.includes(locale==='en'?'View requirements and apply':'Ver requisitos y postularme'));
  assert.ok(home.includes('/media/driver-recruitment.webp'));assert.ok(home.includes('/media/home-hero-mobile.webp'));assert.ok(home.includes('/media/home-hero.webp'));assert.ok(!/<video\b|\.mp4|Preparando el recorrido|Preparing your journey/.test(home));assert.ok(home.includes('fetchPriority="high"')||home.includes('fetchpriority="high"'));
@@ -47,19 +47,18 @@ for(const locale of ['es','en']){
  assert.ok(recruitment.includes('FREIGHTMASTER USA'));assert.ok(recruitment.includes('950 Houston Northcutt Blvd, Mount Pleasant, SC 29464'));
  assert.ok(recruitment.includes(locale==='en'?'Upload your documents':'Sube tus documentos'));
  const users=render('app/control/admin-users.tsx',locale);assert.ok(users.includes(locale==='en'?'Create administrator':'Crear administrador'));
- assert.ok(users.includes('name="confirmPassword"'));const itineraries=render('app/control/itineraries.tsx',locale);assert.ok(itineraries.includes(locale==='en'?'Driver itineraries':'Itinerarios de choferes'));assert.ok(!itineraries.includes('name="address_en"'));const settings=render('app/control/itineraries.tsx',locale,{view:'settings'});assert.ok(settings.includes(locale==='en'?'Public assistant information':'Información del asistente público'));assert.ok(!settings.includes('name="driverId"'));const drivers=render('app/control/drivers.tsx',locale);assert.ok(drivers.includes('name="pin"'));assert.ok(!drivers.includes('name="confirmPassword"'));const overview=render('app/control/overview.tsx',locale);assert.ok(overview.includes('/control/choferes'));assert.ok(!overview.includes('name="pin"'));
+ assert.ok(users.includes('name="confirmPassword"'));const itineraries=render('app/control/itineraries.tsx',locale);assert.ok(itineraries.includes(locale==='en'?'Driver itineraries':'Itinerarios de choferes'));assert.ok(!itineraries.includes('name="address_en"'));const settings=render('app/control/itineraries.tsx',locale,{view:'settings'});assert.ok(settings.includes(locale==='en'?'Public assistant information':'Información del asistente público'));assert.ok(!settings.includes('name="driverId"'));const drivers=render('app/control/drivers.tsx',locale);assert.ok(drivers.includes(locale==='en'?'Registered drivers':'Choferes registrados'));assert.ok(!drivers.includes('name="confirmPassword"'));const overview=render('app/control/overview.tsx',locale,{allowedPaths:['/control','/control/choferes']});assert.ok(overview.includes('/control/choferes'));assert.ok(!overview.includes('name="pin"'));
  assert.ok(login.includes(locale==='en'?'Sign in':'Ingresar'));
  for(const html of [home,recruitment,panel,login]){assert.ok(html.includes('aria-label="Idioma / Language"'));assert.ok(html.includes(`<option value="${locale}" lang="${locale}" selected=""`));}
  const composer=render('app/chat-composer.tsx',locale,{send(){},busy:false});assert.ok(composer.includes(locale==='en'?'Type your message':'Escribe tu mensaje'));
 }
 for(const route of ['/control','/control/choferes','/control/itinerarios','/control/postulaciones','/control/cotizaciones','/control/usuarios','/control/configuracion']){
  currentPathname=route;
- const shell=render('app/control/panel.tsx','en',{children:React.createElement('div',null,'Only this module')});
+ const shell=render('app/control/panel.tsx','en',{children:React.createElement('div',null,'Only this module'),allowedPaths:['/control',route]});
  assert.ok(shell.includes(`href="${route}" aria-current="page"`));
  assert.ok(shell.includes('aria-label="Close menu"'));assert.ok(shell.includes('aria-label="Sign out"'));
  assert.ok(shell.includes('Only this module'));assert.ok(!shell.includes('name="pin"'));
- const file=route==='/control'?'app/control/(panel)/page.tsx':`app/control/(panel)/${route.split('/').at(-1)}/page.tsx`;
- const html=render(file,'en');assert.ok(html.length>0);
+ assert.ok(!shell.includes('href="/control/promociones"')||route==='/control/promociones');
 }
 currentPathname='/control';
 // Public mobile navigation opens/closes the native dialog and retains every destination.

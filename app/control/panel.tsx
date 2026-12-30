@@ -7,15 +7,15 @@ import {ArrowUpRight,ChevronRight,LockKeyhole,LogOut,Menu,X} from 'lucide-react'
 import {LanguageSwitcher,useLanguage} from '../language';
 import {ADMIN_PAGES} from './navigation';
 
-function Navigation({pathname,onNavigate}:{pathname:string;onNavigate?:()=>void}){
+function Navigation({pathname,allowedPaths,onNavigate}:{pathname:string;allowedPaths:string[];onNavigate?:()=>void}){
  const {t}=useLanguage();
  return <><Link href="/control" className="admin-brand" onClick={onNavigate} prefetch={false} aria-label={t('Inicio del panel')}><img src="/freight-master-transparent-e37568de.png" alt="Freight Master" width={184} height={81}/></Link>
   <span className="admin-nav-label">{t('TU ESPACIO DE TRABAJO')}</span>
-  <nav className="admin-navigation" aria-label={t('Menú administrativo')}>{ADMIN_PAGES.map(({href,label,Icon})=><Link key={href} href={href} prefetch={false} onClick={onNavigate} aria-current={pathname===href?'page':undefined}><Icon size={19} strokeWidth={1.6} aria-hidden="true"/><span>{t(label)}</span>{pathname===href&&<ChevronRight className="admin-current-arrow" size={15} aria-hidden="true"/>}</Link>)}</nav>
+  <nav className="admin-navigation" aria-label={t('Menú administrativo')}>{ADMIN_PAGES.filter(page=>allowedPaths.includes(page.href)).map(({href,label,Icon})=><Link key={href} href={href} prefetch={false} onClick={onNavigate} aria-current={pathname===href?'page':undefined}><Icon size={19} strokeWidth={1.6} aria-hidden="true"/><span>{t(label)}</span>{pathname===href&&<ChevronRight className="admin-current-arrow" size={15} aria-hidden="true"/>}</Link>)}</nav>
   <div className="admin-sidebar-footer"><span><LockKeyhole size={14} aria-hidden="true"/>{t('Panel privado')}</span><a href="/">{t('Visitar sitio web')}<ArrowUpRight size={15} aria-hidden="true"/></a></div>
  </>;
 }
-export default function ControlShell({children}:{children:ReactNode}){
+export default function ControlShell({children,allowedPaths}:{children:ReactNode;allowedPaths:string[]}){
  const {t}=useLanguage();
  const pathname=usePathname()?.replace(/\/$/,'')||'/control';
  const page=ADMIN_PAGES.find(item=>item.href===pathname)||ADMIN_PAGES[0];
@@ -31,9 +31,9 @@ export default function ControlShell({children}:{children:ReactNode}){
  }
  return <div className="admin-shell">
   <a href="#admin-content" className="admin-skip-link">{t('Saltar al contenido')}</a>
-  <aside className="admin-sidebar"><Navigation pathname={pathname}/></aside>
+  <aside className="admin-sidebar"><Navigation pathname={pathname} allowedPaths={allowedPaths}/></aside>
   <dialog id="admin-mobile-navigation" ref={drawer} className="admin-mobile-menu" aria-label={t('Menú administrativo')} onClose={()=>{setOpen(false);menuButton.current?.focus();}} onClick={event=>{if(event.target===event.currentTarget){const bounds=event.currentTarget.getBoundingClientRect();if(event.clientX>bounds.right||event.clientY>bounds.bottom)closeMenu();}}}>
-   <button className="admin-menu-close" type="button" onClick={closeMenu} aria-label={t('Cerrar menú')}><X size={22} aria-hidden="true"/></button><Navigation pathname={pathname} onNavigate={closeMenu}/>
+   <button className="admin-menu-close" type="button" onClick={closeMenu} aria-label={t('Cerrar menú')}><X size={22} aria-hidden="true"/></button><Navigation pathname={pathname} allowedPaths={allowedPaths} onNavigate={closeMenu}/>
   </dialog>
   <div className="admin-main-column">
    <header className="admin-toolbar">

@@ -1,2 +1,3 @@
 import Overview from '../overview';
-export default function Page(){return <Overview/>;}
+import {allowedNavigation} from '@/lib/module-access';
+export default async function Page(){return <Overview allowedPaths={await allowedNavigation()}/>;}

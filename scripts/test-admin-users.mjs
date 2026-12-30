@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import * as security from '../lib/admin-security.ts';
 import * as accounts from '../lib/admin-users.ts';
+import * as policy from '../lib/module-policy.ts';
 import {readObject} from '../lib/api-input.ts';
 
 const require=createRequire(import.meta.url),ts=require('typescript');
@@ -34,21 +35,26 @@ const access={db:()=>database,sameOrigin:request=>security.permittedOrigin(reque
  cookieFlags:()=> 'HttpOnly; SameSite=Strict; Secure; ',
  fail:(error,status=400)=>Response.json({error},{status}),
 };
+const moduleAccess={
+ async moduleScope(){if(!await security.sessionAdmin(database,currentToken))return null;const hash=createHash('sha256').update(currentToken).digest('hex');if(sqlite.prepare('SELECT 1 FROM admin_sessions WHERE token_hash=? AND expires_at>?').get(hash,Date.now()))return {root:true,grants:[]};const user=sqlite.prepare('SELECT admin_user_id FROM admin_user_sessions WHERE token_hash=? AND expires_at>?').get(hash,Date.now());return user?{root:false,grants:sqlite.prepare('SELECT module_name,company_id,can_view,can_manage FROM admin_module_permissions WHERE admin_user_id=?').all(user.admin_user_id)}:null;},
+ async principalAdmin(){return (await moduleAccess.moduleScope())?.root===true;},
+};
 function route(file){
  const module={exports:{}};
  const code=ts.transpileModule(readFileSync(new URL('../'+file,import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
- const imports={'@/lib/access':access,'@/lib/admin-security':security,'@/lib/admin-users':accounts,'@/lib/api-input':{readObject}};
+ const imports={'@/lib/access':access,'@/lib/admin-security':security,'@/lib/admin-users':accounts,'@/lib/api-input':{readObject},'@/lib/module-access':moduleAccess,'@/lib/module-policy':policy};
  new Function('require','exports','module',code)(name=>imports[name]||require(name),module.exports,module);
  return module.exports;
 }
 const users=route('app/api/control/admin-users/route.ts'),login=route('app/api/admin/login/route.ts'),logout=route('app/api/admin/logout/route.ts');
 const request=(url,body,origin='https://freight.test')=>new Request('https://freight.test'+url,{method:'POST',headers:{origin,'content-type':'application/json',...(currentToken?{cookie:'fm_admin='+currentToken}:{})},body:JSON.stringify(body)});
-sqlite.exec(`CREATE TABLE drivers(id TEXT PRIMARY KEY,name TEXT,active INTEGER,created_at TEXT);
- CREATE TABLE quotes(id TEXT PRIMARY KEY,company TEXT,created_at TEXT);
+sqlite.exec(`CREATE TABLE drivers(id TEXT PRIMARY KEY,name TEXT,active INTEGER,created_at TEXT,company_id TEXT);
+ CREATE TABLE quotes(id TEXT PRIMARY KEY,company TEXT,created_at TEXT,recipient_company_id TEXT);
  CREATE TABLE itinerary_stops(id TEXT PRIMARY KEY,driver_id TEXT,date TEXT,sequence INTEGER);
+ CREATE TABLE admin_module_permissions(admin_user_id TEXT,company_id TEXT,module_name TEXT,can_view INTEGER,can_manage INTEGER);
  CREATE TABLE company_settings(\`key\` TEXT PRIMARY KEY,value TEXT);
- INSERT INTO drivers VALUES('DRV1','Driver test',1,'2026-11-06');
- INSERT INTO quotes VALUES('Q1','Company test','2026-11-06');
+ INSERT INTO drivers VALUES('DRV1','Driver test',1,'2026-11-06',NULL);
+ INSERT INTO quotes VALUES('Q1','Company test','2026-11-06',NULL);
  INSERT INTO itinerary_stops VALUES('STOP1','DRV1','2026-11-06',1);
  INSERT INTO company_settings VALUES('address','Public address');`);
 const control=route('app/api/control/route.ts'),itinerary=route('app/api/itinerary/route.ts');
@@ -84,9 +90,12 @@ try{
  assert.equal((await login.POST(request('/api/admin/login',{username:body.username,password:'wrong'}))).status,401);
  assert.equal((await login.POST(request('/api/admin/login',{username:'unknown',password:body.password}))).status,401);
  response=await login.POST(request('/api/admin/login',{username:'OPERATIONS.TEST',password:body.password}));assert.equal(response.status,200);currentToken=tokenFrom(response);const userToken=currentToken;
- assert.equal(await security.sessionAdmin(database,currentToken),true);assert.equal((await users.GET()).status,200);
- // New accounts have the same panel capabilities, including creating another account.
- response=await users.POST(request('/api/control/admin-users',{...body,name:'Second Admin',username:'second.admin'}));assert.equal(response.status,201);assert.equal(count(),2);
+ assert.equal(await security.sessionAdmin(database,currentToken),true);assert.equal((await users.GET()).status,403);
+ assert.equal((await users.POST(request('/api/control/admin-users',{...body,name:'Second Admin',username:'second.admin'}))).status,403);assert.equal(count(),1);
+ assert.equal((await control.GET(get('/api/control?section=drivers'))).status,403);
+ assert.equal((await control.GET(get('/api/control?section=quotes'))).status,403);
+ assert.equal((await itinerary.GET(get('/api/itinerary?section=itineraries'))).status,403);
+ assert.equal((await itinerary.GET(get('/api/itinerary?section=settings'))).status,403);
  assert.equal(await security.sessionAdmin(database,'0'.repeat(72)),false);
  const digest=await access.digest(userToken);sqlite.prepare('UPDATE admin_user_sessions SET expires_at=0 WHERE token_hash=?').run(digest);assert.equal(await security.sessionAdmin(database,userToken),false);
  sqlite.prepare('UPDATE admin_user_sessions SET expires_at=? WHERE token_hash=?').run(Date.now()+60000,digest);
@@ -97,6 +106,6 @@ try{
  assert(rateKeys.includes('admin:login:account:'+await access.digest('operations.test')));
  currentToken=ownerToken;storageFailure=true;assert.equal((await users.GET()).status,503);assert.equal((await users.POST(request('/api/control/admin-users',body))).status,503);storageFailure=false;
  process.env.ADMIN_PASSWORD=randomBytes(24).toString('hex');assert.equal(await security.sessionAdmin(database,ownerToken),false);
- delete process.env.ADMIN_PASSWORD;assert.equal((await login.POST(request('/api/admin/login',{username:'second.admin',password:body.password}))).status,200);
+ delete process.env.ADMIN_PASSWORD;assert.equal((await login.POST(request('/api/admin/login',{username:'operations.test',password:body.password}))).status,200);
  console.log('PASS: actual admin API routes, owner compatibility, private registration/list, origin and session guards, input validation, duplicate/race/rate handling, salted password hashes, new-account login, independent sessions, expiry, revocation and logout.');
 }finally{sqlite.close();for(const [key,value] of Object.entries(saved)){if(value===undefined)delete process.env[key];else process.env[key]=value;}}

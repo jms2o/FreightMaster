@@ -89,6 +89,14 @@ CREATE TABLE IF NOT EXISTS admin_company_permissions (
  CONSTRAINT admin_company_user FOREIGN KEY(admin_user_id) REFERENCES admin_users(id),
  CONSTRAINT admin_company_company FOREIGN KEY(company_id) REFERENCES companies(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS admin_module_permissions (
+ admin_user_id CHAR(36) NOT NULL, company_id VARCHAR(40) NOT NULL,
+ module_name VARCHAR(30) NOT NULL, can_view TINYINT NOT NULL DEFAULT 0,
+ can_manage TINYINT NOT NULL DEFAULT 0,
+ PRIMARY KEY(admin_user_id,company_id,module_name),
+ CONSTRAINT module_permission_user FOREIGN KEY(admin_user_id) REFERENCES admin_users(id),
+ CONSTRAINT module_permission_company FOREIGN KEY(company_id) REFERENCES companies(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TABLE IF NOT EXISTS promotions (
  id CHAR(36) PRIMARY KEY, company_id VARCHAR(40) NOT NULL, slug VARCHAR(180) NOT NULL,
  kind VARCHAR(32) NOT NULL, template VARCHAR(32) NOT NULL, title_es VARCHAR(180) NOT NULL,

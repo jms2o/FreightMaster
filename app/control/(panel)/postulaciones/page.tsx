@@ -1,2 +1,4 @@
 import Applications from '../../applications';
-export default function Page(){return <Applications/>;}
+import {allowedNavigation} from '@/lib/module-access';
+import {notFound} from 'next/navigation';
+export default async function Page(){if(!(await allowedNavigation()).includes('/control/postulaciones'))notFound();return <Applications/>;}

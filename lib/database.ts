@@ -10,7 +10,7 @@ export type BoundStatement = {
 export type AppDatabase = {prepare(sql:string):BoundStatement & {bind(...values:unknown[]):BoundStatement}};
 type Executor = {execute(sql:string,values?:unknown[]):Promise<[unknown,unknown]>;query(sql:string):Promise<[unknown,unknown]>};
 type TransactionConnection = Executor & {beginTransaction():Promise<void>;commit():Promise<void>;rollback():Promise<void>;release():void};
-type Pool = Executor & {getConnection():Promise<TransactionConnection>};
+type Pool = Executor & {getConnection():Promise<TransactionConnection>;end():Promise<void>};
 let pool:Pool|undefined;
 let initialized:Promise<void>|undefined;
 export function databaseConfigured(){return ['DB_HOST','DB_USER','DB_PASSWORD','DB_NAME'].every(k=>Boolean(process.env[k]));}
@@ -35,6 +35,10 @@ async function initialize(){
       const [rows]=await connection().execute('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?',['admin_company_permissions',column]);
       if(!(rows as unknown[]).length)await connection().query(`ALTER TABLE admin_company_permissions ADD COLUMN ${column} TINYINT NOT NULL DEFAULT 0`);
     }
+    for(const [table,column,type] of [['drivers','company_id','VARCHAR(40) NULL'],['quotes','recipient_company_id','VARCHAR(40) NULL']] as const){
+      const [rows]=await connection().execute('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?',[table,column]);
+      if(!(rows as unknown[]).length)await connection().query(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    }
   })().catch(error=>{initialized=undefined;throw error});}
   return initialized;
 }
@@ -44,6 +48,7 @@ function statement(sql:string,values:unknown[]=[],executor?:Executor):BoundState
 }
 const database:AppDatabase={prepare:sql=>statement(sql)};
 export function getDatabase(){return database;}
+export async function closeDatabase(){if(pool)await pool.end();pool=undefined;initialized=undefined;}
 export async function databaseTransaction<T>(work:(database:AppDatabase)=>Promise<T>):Promise<T>{
   await initialize();
   const client=await connection().getConnection();
