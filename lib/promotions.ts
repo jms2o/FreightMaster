@@ -4,6 +4,7 @@ import type {AppDatabase} from './database';
 import {db,admin,sameOrigin} from './access';
 import {databaseTransaction} from './database';
 import {promotionPermissionError} from './promotion-policy';
+import {writePromotion} from './promotion-write';
 import {applicationScopeFromGrants} from './application-authorization';
 import {readObject} from './api-input';
 
@@ -69,16 +70,7 @@ export async function managePromotions(request:Request){
  const now=new Date().toISOString(),imageId=uploaded?.id||(body.image_id===null?null:existing?.image_id||null);
  const vals=[company,slug,text('kind',32)||'dedicated_route',text('template',32)||'route',titleEs,titleEn,text('description_es',5000),text('description_en',5000),text('origin',180),text('destination',180),JSON.stringify(origins),text('equipment',120),text('cargo',180),text('frequency',120),starts,ends,rate,currency,unit,text('dispatch_phone',40),text('dispatch_email',254),text('contact_extra',1000),body.accepts_applications?1:0,status,body.featured?1:0,imageId,now];
  try{
-  await databaseTransaction(async transaction=>{
-   if(existing)await transaction.prepare('UPDATE promotions SET company_id=?,slug=?,kind=?,template=?,title_es=?,title_en=?,description_es=?,description_en=?,origin=?,destination=?,origins_json=?,equipment=?,cargo=?,frequency=?,starts_on=?,ends_on=?,rate_amount=?,rate_currency=?,rate_unit=?,dispatch_phone=?,dispatch_email=?,contact_extra=?,accepts_applications=?,status=?,featured=?,image_id=?,updated_at=? WHERE id=?').bind(...vals,id).run();
-   else await transaction.prepare('INSERT INTO promotions(id,company_id,slug,kind,template,title_es,title_en,description_es,description_en,origin,destination,origins_json,equipment,cargo,frequency,starts_on,ends_on,rate_amount,rate_currency,rate_unit,dispatch_phone,dispatch_email,contact_extra,accepts_applications,status,featured,image_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(id,...vals.slice(0,25),null,now,now).run();
-   if(uploaded){
-    await transaction.prepare('INSERT INTO promotion_media(id,promotion_id,filename,mime_type,byte_size,content,created_at) VALUES(?,?,?,?,?,?,?)').bind(uploaded.id,id,`promotion.${uploaded.mime==='image/jpeg'?'jpg':uploaded.mime.split('/')[1]}`,uploaded.mime,uploaded.bytes.length,uploaded.bytes,now).run();
-    await transaction.prepare('UPDATE promotions SET image_id=? WHERE id=?').bind(uploaded.id,id).run();
-   }
-   await transaction.prepare('INSERT INTO promotion_audit(id,user_id,company_id,promotion_id,action,changes_json,created_at) VALUES(?,?,?,?,?,?,?)').bind(randomUUID(),p.root?null:p.userId,company,id,existing?'updated':'created',JSON.stringify({from:existing?{status:existing.status,rate_amount:existing.rate_amount,rate_currency:existing.rate_currency,rate_unit:existing.rate_unit,image_id:existing.image_id}:null,to:{status,rate_amount:rate,rate_currency:currency,rate_unit:unit,image_id:imageId}}),now).run();
-   if(existing?.image_id&&existing.image_id!==imageId)await transaction.prepare('DELETE FROM promotion_media WHERE id=? AND promotion_id=?').bind(existing.image_id,id).run();
-  });
+  await databaseTransaction(transaction=>writePromotion(transaction,{id,company,existing,vals,uploaded,now,imageId,userId:p.root?null:p.userId||null,status,rate,currency,unit}));
   return json({ok:true,id,slug},existing?200:201);
  }catch{return json({error:'No se pudo guardar la publicación.'},503);}
 }

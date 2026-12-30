@@ -10,7 +10,7 @@
     "build": "next build --webpack",
     "start": "next start -H 0.0.0.0",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types scripts/test-access.mjs && node --experimental-strip-types scripts/test-admin.mjs && node --experimental-strip-types scripts/test-applications.mjs && node --experimental-strip-types scripts/test-admin-users.mjs && node --experimental-strip-types scripts/test-i18n.mjs && node --experimental-strip-types scripts/test-promotions.mjs && node --experimental-strip-types scripts/test-company-isolation.mjs && node --experimental-strip-types scripts/test-promotion-review.mjs",
+    "test": "node --experimental-strip-types scripts/test-access.mjs && node --experimental-strip-types scripts/test-admin.mjs && node --experimental-strip-types scripts/test-applications.mjs && node --experimental-strip-types scripts/test-admin-users.mjs && node --experimental-strip-types scripts/test-i18n.mjs && node --experimental-strip-types scripts/test-promotions.mjs && node --experimental-strip-types scripts/test-company-isolation.mjs && node --experimental-strip-types scripts/test-promotion-review.mjs && node --experimental-strip-types scripts/test-promotion-write.mjs",
     "media:restore": "node scripts/restore-media.mjs"
   },
   "dependencies": {
