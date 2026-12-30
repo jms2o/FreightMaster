@@ -25,17 +25,19 @@ type DocumentRecord = {
 type ApplicationData = {
     applications: Application[];
     documents: DocumentRecord[];
+    canReviewUnassigned?: boolean;
 };
 export default function Applications() {
     const { t, dateLocale } = useLanguage();
     const [promotionId,setPromotionId]=useState('');
+    const [unassigned,setUnassigned]=useState(false);
     const [data, setData] = useState<ApplicationData>({ applications: [], documents: [] });
     const [loading, setLoading] = useState(true), [error, setError] = useState(''), [saving, setSaving] = useState('');
     async function load(signal?: AbortSignal) {
         setLoading(true);
         setError('');
         try {
-            const response = await fetch(`/api/control/applications${promotionId?`?promotion=${encodeURIComponent(promotionId)}`:''}`, { cache: 'no-store', signal });
+            const response = await fetch(`/api/control/applications${unassigned?'?queue=unassigned':promotionId?`?promotion=${encodeURIComponent(promotionId)}`:''}`, { cache: 'no-store', signal });
             const result = await response.json() as ApplicationData & {
                 error?: string;
             };
@@ -54,7 +56,7 @@ export default function Applications() {
         }
     }
     useEffect(() => { setPromotionId(new URLSearchParams(window.location.search).get('promotion')||''); }, []);
-    useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [promotionId]);
+    useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [promotionId,unassigned]);
     async function update(id: string, status: ApplicationStatus) {
         setSaving(id);
         setError('');
@@ -76,6 +78,8 @@ export default function Applications() {
     }
     return <section className="control-applications" id="postulaciones" aria-labelledby="applications-title">
     <div className="applications-heading"><div><span className="eyebrow dark">{t("RECLUTAMIENTO")}</span><h2 id="applications-title">{t("Solicitudes de choferes ")}{!loading && !error && <small>({data.applications.length})</small>}</h2><p>{t("Consulta las 100 solicitudes m\u00E1s recientes y descarga sus documentos. El acceso operativo de un chofer se crea por separado.")}</p></div><button className="applications-refresh" type="button" disabled={loading} onClick={() => void load()}><RefreshCw size={16}/>{t(" Actualizar")}</button></div>
+    {data.canReviewUnassigned&&<button className="applications-refresh" onClick={()=>setUnassigned(v=>!v)}>{unassigned?"Ver solicitudes asignadas / Assigned applications":"Cola histórica restringida / Restricted historical queue"}</button>}
+    {unassigned&&<p>Revisión exclusiva del administrador principal. La empresa declarada por el chofer no determina la destinataria. / Superadministrator review only; the driver’s declared company does not determine the recipient.</p>}
     {error && <p className="error" role="alert">{t(error)}</p>}
     {loading ? <SkeletonList label={t("Cargando solicitudes de choferes")} kind="application"/> : error && data.applications.length === 0 ? null : data.applications.length === 0 ? <p className="empty">{t("Todav\u00EDa no hay solicitudes. Se reciben desde ")}<a href="/trabaja-con-nosotros">{t("Trabaja con nosotros")}</a>.</p> : <div className="application-records">{data.applications.map(application => {
                 const documents = data.documents.filter(document => document.application_id === application.id);

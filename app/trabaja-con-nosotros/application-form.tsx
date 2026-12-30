@@ -4,8 +4,8 @@ import { useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { ArrowUpRight, Check, CheckCircle2, FileUp, LoaderCircle, X } from 'lucide-react';
 import { DRIVER_REQUIREMENTS, MAX_DOCUMENT_BYTES } from '@/lib/recruitment';
-export default function ApplicationForm({promotionId=''}:{promotionId?:string}) {
-    const { t } = useLanguage();
+export default function ApplicationForm({promotionId='',companyName='Freight Master'}:{promotionId?:string;companyName?:string}) {
+    const { t,locale } = useLanguage();
     const [selected, setSelected] = useState<Record<string, string>>({});
     const [error, setError] = useState('');
     const [reference, setReference] = useState('');
@@ -60,7 +60,7 @@ export default function ApplicationForm({promotionId=''}:{promotionId?:string}) 
         }
     }
     if (reference)
-        return <section className="application-received" role="status" aria-live="polite"><CheckCircle2 size={44} strokeWidth={1.3}/><span className="eyebrow dark">{t("SOLICITUD REGISTRADA")}</span><h2>{t("Recibimos tus")}<br />{t("documentos.")}</h2><p>{t("Tu solicitud est\u00E1 pendiente de revisi\u00F3n por el equipo de Freight Master.")}</p><p>{t("Conserva tu folio:")}</p><strong className="application-reference">{reference}</strong><a className="button wine" href="/">{t("Volver al inicio ")}<ArrowUpRight size={18}/></a></section>;
+        return <section className="application-received" role="status" aria-live="polite"><CheckCircle2 size={44} strokeWidth={1.3}/><span className="eyebrow dark">{t("SOLICITUD REGISTRADA")}</span><h2>{t("Recibimos tus")}<br />{t("documentos.")}</h2><p>{(locale==='en'?`Your application is awaiting review by ${companyName}.`:`Tu solicitud está pendiente de revisión por ${companyName}.`)}</p><p>{t("Conserva tu folio:")}</p><strong className="application-reference">{reference}</strong><a className="button wine" href="/">{t("Volver al inicio ")}<ArrowUpRight size={18}/></a></section>;
     return <form className="application-form" onSubmit={submit} aria-busy={busy}>
     {promotionId&&<input type="hidden" name="promotion_id" value={promotionId}/>}
     <fieldset disabled={busy}>
@@ -75,7 +75,7 @@ export default function ApplicationForm({promotionId=''}:{promotionId?:string}) 
         <input ref={element => { inputs.current[requirement.key] = element; }} id={`document-${requirement.key}`} name={requirement.key} type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required aria-describedby="document-help" onChange={event => selectDocument(event, requirement.key)}/>
         {selected[requirement.key] && <button className="remove-document" type="button" aria-label={t(`Quitar ${requirement.label}`)} onClick={() => removeDocument(requirement.key)}><X size={16}/></button>}
       </div>)}</div>
-      <label className="application-consent"><input type="checkbox" name="consent" value="yes" required/><span>{t("Autorizo a Freight Master a utilizar mis datos y documentos para revisar y dar seguimiento a esta solicitud. *")}</span></label>
+      <label className="application-consent"><input type="checkbox" name="consent" value="yes" required/><span>{(locale==='en'?`I authorize ${companyName} to use my data and documents to review and follow up on this application. *`:`Autorizo a ${companyName} a utilizar mis datos y documentos para revisar y dar seguimiento a esta solicitud. *`)}</span></label>
       <p className="application-help">{t("Los documentos se consultan desde administraci\u00F3n. El env\u00EDo no confirma una contrataci\u00F3n.")}</p>
       <p ref={errorRef} tabIndex={-1} className="application-error" role="alert">{t(error)}</p>
       <button className="button wine application-submit" type="submit" disabled={busy}>{busy ? t('Enviando solicitud…') : t('Enviar mi solicitud')}{busy ? <LoaderCircle className="application-spinner" size={18}/> : <ArrowUpRight size={18}/>}</button>

@@ -150,3 +150,14 @@ pnpm run build
 ```
 
 Antes de aplicar en Hostinger, despliega esta rama en un entorno de vista previa con una base de staging; revisa carga y reemplazo de imágenes, programación, autorización por empresa, postulación, documentos y auditoría. No conectes staging a la base de producción para una prueba funcional.
+
+
+## Seguro por empresa y revisión histórica
+
+`company_insurance_settings` almacena Certificate Holder, domicilio y habilitación por empresa. La migración conserva exclusivamente para Freight Master los datos ya existentes: FREIGHTMASTER USA, 950 Houston Northcutt Blvd, Mount Pleasant, SC 29464. FM Logistics se crea sin datos y con `applications_enabled=0`. No se copian datos de otra empresa ni se generan valores faltantes. La API rechaza postulaciones si cualquiera de los dos campos está vacío o la habilitación no es 1, incluso si el anuncio admite solicitudes. La página pública oculta el formulario y explica el bloqueo.
+
+Después de obtener y comprobar los datos oficiales de FM Logistics, un administrador principal debe configurar su fila en MySQL y habilitarla explícitamente. No utilices los valores ficticios de las pruebas. Para pausar de nuevo: `UPDATE company_insurance_settings SET applications_enabled=0 WHERE company_id='fm-logistics';`.
+
+`driver_applications.company` conserva únicamente la empresa declarada por el chofer. `company_id` es la destinataria resuelta en el servidor (la página general recibe solicitudes nuevas para Freight Master). No se actualizan ni se asignan registros anteriores por coincidencias de nombre. Las solicitudes con `company_id IS NULL` están en la cola histórica restringida del panel: solo el administrador principal puede listarlas, descargar documentos o actualizar su seguimiento. No se infiere su destinataria.
+
+`test-company-isolation.mjs` prueba con expedientes y PDF ficticios la consulta por empresa, descarga, combinación de identificadores ajenos, modificación de estados, cola histórica y bloqueo por datos oficiales incompletos. Son pruebas de integración con SQLite y dobles controlados; no certifican la conexión de Hostinger.

@@ -58,6 +58,13 @@ CREATE TABLE IF NOT EXISTS companies (
  dispatch_email VARCHAR(254) NOT NULL DEFAULT '', created_at VARCHAR(40) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 INSERT IGNORE INTO companies(id,name,created_at) VALUES ('fm-logistics','FM Logistics Corp',UTC_TIMESTAMP()),('freight-master','Freight Master',UTC_TIMESTAMP());
+CREATE TABLE IF NOT EXISTS company_insurance_settings (
+ company_id VARCHAR(40) PRIMARY KEY, certificate_holder VARCHAR(200) NOT NULL DEFAULT '',
+ certificate_address VARCHAR(500) NOT NULL DEFAULT '', applications_enabled TINYINT NOT NULL DEFAULT 0,
+ CONSTRAINT insurance_company FOREIGN KEY(company_id) REFERENCES companies(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+INSERT IGNORE INTO company_insurance_settings(company_id,certificate_holder,certificate_address,applications_enabled)
+ VALUES ('freight-master','FREIGHTMASTER USA','950 Houston Northcutt Blvd, Mount Pleasant, SC 29464',1),('fm-logistics','','',0);
 CREATE TABLE IF NOT EXISTS admin_company_permissions (
  admin_user_id CHAR(36) NOT NULL, company_id VARCHAR(40) NOT NULL,
  can_create TINYINT NOT NULL DEFAULT 0, can_edit TINYINT NOT NULL DEFAULT 0,

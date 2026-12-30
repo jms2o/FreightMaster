@@ -98,7 +98,10 @@ export async function submitApplication(request:Request,services:RecruitmentServ
     }
     const id=crypto.randomUUID(),created=new Date().toISOString();
     await services.transaction(async database=>{
-      await database.prepare('INSERT INTO driver_applications(id,name,email,phone,company,status,consented_at,created_at,updated_at,company_id,promotion_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(id,application.name,application.email,application.phone,promotion?.company_name||application.company,'new',created,created,created,promotion?.company_id||null,promotion?.id||null).run();
+      const recipient=promotion?.company_id||'freight-master';
+      const insurance=await database.prepare('SELECT certificate_holder,certificate_address,applications_enabled FROM company_insurance_settings WHERE company_id=?').bind(recipient).first<{certificate_holder:string;certificate_address:string;applications_enabled:number}>();
+      if(!insurance||insurance.applications_enabled!==1||!insurance.certificate_holder.trim()||!insurance.certificate_address.trim())throw new ApplicationError('Postulación deshabilitada: faltan los datos oficiales de seguro de la empresa. / Applications disabled: official company insurance details are missing.',409);
+      await database.prepare('INSERT INTO driver_applications(id,name,email,phone,company,status,consented_at,created_at,updated_at,company_id,promotion_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(id,application.name,application.email,application.phone,application.company,'new',created,created,created,recipient,promotion?.id||null).run();
       for(const document of application.documents){
         await database.prepare('INSERT INTO driver_application_documents(id,application_id,kind,filename,mime_type,byte_size,content,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),id,document.kind,document.filename,document.mime,document.bytes.byteLength,Buffer.from(document.bytes),created).run();
       }
@@ -106,17 +109,19 @@ export async function submitApplication(request:Request,services:RecruitmentServ
     return json({ok:true,reference:id.toUpperCase()},201);
   }catch(error){return json({error:error instanceof ApplicationError?error.message:'No pudimos guardar la solicitud. Tus documentos no se han confirmado; intenta nuevamente.'},error instanceof ApplicationError?error.status:503);}
 }
-export async function listApplications(services:RecruitmentServices,promotionId=''){
+export async function listApplications(services:RecruitmentServices,promotionId='',unassigned=false){
   try{
     if(!await services.isAdmin())return json({error:'Acceso restringido.'},403);
     const scope=await services.applicationScope();if(!scope)return json({error:'Acceso restringido.'},403);
+    if(unassigned&&!scope.root)return json({error:'Acceso restringido.'},403);
     if(promotionId&&!uuidPattern.test(promotionId))return json({error:'Publicación no válida.'},400);
     let sql='SELECT a.id,a.name,a.email,a.phone,a.company,a.status,a.created_at,a.updated_at,p.title_es AS promotion_title FROM driver_applications a LEFT JOIN promotions p ON p.id=a.promotion_id';const values:unknown[]=[];const where:string[]=[];
+    where.push(unassigned?'a.company_id IS NULL':'a.company_id IS NOT NULL');
     if(promotionId){where.push('a.promotion_id=?');values.push(promotionId);}if(!scope.root){if(!scope.companyIds.length)return json({applications:[],documents:[]});where.push('a.company_id IN ('+scope.companyIds.map(()=>'?').join(',')+')');values.push(...scope.companyIds);}if(where.length)sql+=' WHERE '+where.join(' AND ');sql+=' ORDER BY a.created_at DESC LIMIT 100';
     const applications=await services.database.prepare(sql).bind(...values).all();
     // Binary content is deliberately excluded from list responses.
     const applicationIds=applications.results.map((item)=>String((item as {id:string}).id));const documents=applicationIds.length?await services.database.prepare('SELECT id,application_id,kind,filename,byte_size FROM driver_application_documents WHERE application_id IN ('+applicationIds.map(()=>'?').join(',')+')').bind(...applicationIds).all():{results:[]};
-    return json({applications:applications.results,documents:documents.results});
+    return json({applications:applications.results,documents:documents.results,canReviewUnassigned:scope.root});
   }catch{return json({error:'No se pudieron cargar las postulaciones.'},503);}
 }
 export async function changeApplicationStatus(request:Request,services:RecruitmentServices){
