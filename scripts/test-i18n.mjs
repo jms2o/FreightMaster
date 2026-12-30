@@ -39,7 +39,7 @@ assert.match(driverReply('Emergency','José','2026-11-06',[],'en'),/emergency se
 const {LanguageProvider,LanguageSwitcher}=source(path.join(root,'app/language.tsx'));
 function render(file,locale,props={}){const Component=source(path.join(root,file)).default;return renderToStaticMarkup(React.createElement(LanguageProvider,{initialLocale:locale},React.createElement(Component,props)));}
 for(const locale of ['es','en']){
- const home=render('app/page.tsx',locale),recruitment=render('app/trabaja-con-nosotros/recruitment-content.tsx',locale),panel=render('app/control/panel.tsx',locale,{children:React.createElement('p',null,'Workspace content')}),login=render('app/control/login/page.tsx',locale);
+ const home=render('app/page.tsx',locale),recruitment=render('app/trabaja-con-nosotros/recruitment-content.tsx',locale,{insurance:{certificate_holder:'FREIGHTMASTER USA',certificate_address:'950 Houston Northcutt Blvd, Mount Pleasant, SC 29464',applications_enabled:1}}),panel=render('app/control/panel.tsx',locale,{children:React.createElement('p',null,'Workspace content')}),login=render('app/control/login/page.tsx',locale);
  assert.ok(home.includes(locale==='en'?'Request a quote':'Solicitar cotización'));
  assert.ok(home.includes(locale==='en'?'View requirements and apply':'Ver requisitos y postularme'));
  assert.ok(home.includes('/media/driver-recruitment.webp'));assert.ok(home.includes('/media/home-hero-mobile.webp'));assert.ok(home.includes('/media/home-hero.webp'));assert.ok(!/<video\b|\.mp4|Preparando el recorrido|Preparing your journey/.test(home));assert.ok(home.includes('fetchPriority="high"')||home.includes('fetchpriority="high"'));
@@ -107,3 +107,17 @@ async function chat(message,locale){return (await (await apiModule.exports.POST(
 assert.equal(await chat('Location','en'),'English address');assert.equal(await chat('Ubicación','es'),'Dirección original');assert.equal(await chat('Security','en'),'English security terms');
 delete settings.security_en;assert.match(await chat('Security','en'),/original text/);assert.match(await chat('Security','en'),/Política original/);
 console.log('PASS: bilingual pages and replies, six uploads, untranslated operational data, locale fallback, preference callback/cookie, localized company settings, selector state and lightweight static hero.');
+
+// Public insurance details must never fall back across companies.
+const {OpportunityDetail}=source(path.join(root,'app/opportunities.tsx'));
+const fictional={id:'fiction',company_name:'FM Logistics Corp',title_es:'Prueba',title_en:'Test',description_es:'Ficticio',description_en:'Fictional',accepts_applications:1};
+for(const locale of ['es','en']){
+ const renderPost=item=>renderToStaticMarkup(React.createElement(LanguageProvider,{initialLocale:locale},React.createElement(OpportunityDetail,{item})));
+ const blocked=renderPost({...fictional,insurance_ready:0});
+ assert.ok(!blocked.includes('type="file"'));assert.ok(!blocked.includes('FREIGHTMASTER USA'));assert.ok(!blocked.includes('950 Houston'));
+ const enabled=renderPost({...fictional,insurance_ready:1,certificate_holder:'FICTIONAL FM HOLDER',certificate_address:'FICTIONAL FM ADDRESS'});
+ assert.ok(enabled.includes('FICTIONAL FM HOLDER'));assert.ok(enabled.includes('FICTIONAL FM ADDRESS'));assert.equal((enabled.match(/type="file"/g)||[]).length,6);
+ assert.ok(!enabled.includes('Autorizo a Freight Master'));assert.ok(!enabled.includes('I authorize Freight Master'));
+ const generic=render('app/trabaja-con-nosotros/recruitment-content.tsx',locale,{insurance:null});assert.ok(!generic.includes('type="file"'));assert.ok(!generic.includes('950 Houston'));
+}
+console.log('PASS: company-specific insurance presentation and disabled application forms.');
