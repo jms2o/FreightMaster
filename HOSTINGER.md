@@ -113,4 +113,40 @@ Después de desplegar, entra con el mismo usuario en `/control/login`. El menú 
 
 La portada usa un encabezado compacto y menú modal hasta 1100 px. Los campos se organizan en una columna en teléfonos, los controles de texto usan un tamaño legible de 16 px y los botones principales tienen áreas táctiles de al menos 44 px. Se contemplan los márgenes seguros de iPhone y pantallas pequeñas en horizontal. El chat se adapta al espacio disponible cuando aparece el teclado; conserva su botón de cierre y el campo para escribir. La portada fija evita la descarga de video y se conserva el acceso administrativo.
 
-Publica la versión nueva de `main` con la configuración existente. No hay cambios de base de datos ni variables nuevas.
+No hay variables nuevas. Consulta “Promociones y postulaciones por oportunidad” antes de desplegar esta rama.
+
+## Promociones y postulaciones por oportunidad
+
+La rama `feat/promotions-dashboard` añade el módulo bilingüe `/control/promociones`, anuncios públicos en `/oportunidades`, tarjetas destacadas en el inicio y detalles por URL. Los cambios de estado y contenido se guardan en MySQL y se consultan sin reconstruir el sitio. Las imágenes se guardan como BLOB en MySQL; se aceptan JPG, PNG y WebP verificados por firma, con límite de 5 MiB. Para reducir almacenamiento, sube imágenes optimizadas en WebP cuando sea posible.
+
+Al primer acceso a MySQL, `db/mysql.sql` crea las tablas que faltan y agrega de forma condicional `company_id` y `promotion_id` a `driver_applications`. Esta migración es aditiva y no elimina registros. Las empresas iniciales son `FM Logistics Corp` (`fm-logistics`) y `Freight Master` (`freight-master`). El usuario configurado en `ADMIN_USERNAME` / `ADMIN_PASSWORD` conserva control de ambas empresas.
+
+Las cuentas adicionales necesitan permisos explícitos antes de administrar promociones. En phpMyAdmin, encuentra su identificador y concede solo lo necesario. Ejemplo para permitir que `operaciones.fm` cree y edite borradores de FM Logistics:
+
+```sql
+SELECT id, username FROM admin_users WHERE username = 'operaciones.fm';
+INSERT INTO admin_company_permissions
+  (admin_user_id, company_id, can_create, can_edit, can_publish, can_edit_rate, can_archive)
+VALUES
+  ('PEGA_AQUI_EL_ID', 'fm-logistics', 1, 1, 0, 0, 0)
+ON DUPLICATE KEY UPDATE
+  can_create = VALUES(can_create), can_edit = VALUES(can_edit),
+  can_publish = VALUES(can_publish), can_edit_rate = VALUES(can_edit_rate),
+  can_archive = VALUES(can_archive);
+```
+
+Repite con `freight-master` o con los valores de permiso que correspondan. `can_publish` autoriza publicar, pausar y programar; `can_edit_rate` autoriza establecer o cambiar la tarifa; `can_archive` autoriza archivar. Los usuarios sin fila para una empresa no pueden crear ni editar allí.
+
+El formulario público resuelve la oportunidad por `promotion_id` en el servidor, comprueba que siga publicada y recibiendo postulaciones, y toma la empresa responsable desde MySQL. La empresa escrita por el navegador no decide el destino. En el panel, el enlace **Postulaciones** filtra los registros por publicación. Los documentos siguen las seis reglas de `/trabaja-con-nosotros`; revisar documentos y actualizar el estado son acciones manuales.
+
+Estados: `draft`, `scheduled`, `published`, `paused`, `expired` y `archived`. Una publicación programada se publica al llegar `starts_on` cuando el sitio vuelve a consultar promociones. Una publicación publicada con fecha `ends_on` pasada pasa a expirada en la siguiente consulta. Las fechas se comparan con UTC.
+
+Verificación local en la rama de trabajo:
+
+```sh
+pnpm run typecheck
+pnpm test
+pnpm run build
+```
+
+Antes de aplicar en Hostinger, despliega esta rama en un entorno de vista previa con una base de staging; revisa carga y reemplazo de imágenes, programación, autorización por empresa, postulación, documentos y auditoría. No conectes staging a la base de producción para una prueba funcional.

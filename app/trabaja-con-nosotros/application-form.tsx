@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import { ArrowUpRight, Check, CheckCircle2, FileUp, LoaderCircle, X } from 'lucide-react';
 import { DRIVER_REQUIREMENTS, MAX_DOCUMENT_BYTES } from '@/lib/recruitment';
-export default function ApplicationForm() {
+export default function ApplicationForm({promotionId=''}:{promotionId?:string}) {
     const { t } = useLanguage();
     const [selected, setSelected] = useState<Record<string, string>>({});
     const [error, setError] = useState('');
@@ -62,6 +62,7 @@ export default function ApplicationForm() {
     if (reference)
         return <section className="application-received" role="status" aria-live="polite"><CheckCircle2 size={44} strokeWidth={1.3}/><span className="eyebrow dark">{t("SOLICITUD REGISTRADA")}</span><h2>{t("Recibimos tus")}<br />{t("documentos.")}</h2><p>{t("Tu solicitud est\u00E1 pendiente de revisi\u00F3n por el equipo de Freight Master.")}</p><p>{t("Conserva tu folio:")}</p><strong className="application-reference">{reference}</strong><a className="button wine" href="/">{t("Volver al inicio ")}<ArrowUpRight size={18}/></a></section>;
     return <form className="application-form" onSubmit={submit} aria-busy={busy}>
+    {promotionId&&<input type="hidden" name="promotion_id" value={promotionId}/>}
     <fieldset disabled={busy}>
       <legend>{t("02 / TU SOLICITUD")}</legend><h2>{t("Cu\u00E9ntanos de ti.")}</h2><p className="application-help">{t("Los campos marcados con * son obligatorios.")}</p>
       <label htmlFor="application-name">{t("Nombre completo *")}<input id="application-name" name="name" autoComplete="name" required minLength={2} maxLength={100}/></label>

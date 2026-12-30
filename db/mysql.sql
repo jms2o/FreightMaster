@@ -53,3 +53,42 @@ CREATE TABLE IF NOT EXISTS driver_application_documents (
  UNIQUE KEY application_document_kind (application_id,kind),
  CONSTRAINT document_application_owner FOREIGN KEY (application_id) REFERENCES driver_applications(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS companies (
+ id VARCHAR(40) PRIMARY KEY, name VARCHAR(120) NOT NULL, dispatch_phone VARCHAR(40) NOT NULL DEFAULT '',
+ dispatch_email VARCHAR(254) NOT NULL DEFAULT '', created_at VARCHAR(40) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+INSERT IGNORE INTO companies(id,name,created_at) VALUES ('fm-logistics','FM Logistics Corp',UTC_TIMESTAMP()),('freight-master','Freight Master',UTC_TIMESTAMP());
+CREATE TABLE IF NOT EXISTS admin_company_permissions (
+ admin_user_id CHAR(36) NOT NULL, company_id VARCHAR(40) NOT NULL,
+ can_create TINYINT NOT NULL DEFAULT 0, can_edit TINYINT NOT NULL DEFAULT 0,
+ can_publish TINYINT NOT NULL DEFAULT 0, can_edit_rate TINYINT NOT NULL DEFAULT 0,
+ can_archive TINYINT NOT NULL DEFAULT 0, PRIMARY KEY(admin_user_id,company_id),
+ CONSTRAINT admin_company_user FOREIGN KEY(admin_user_id) REFERENCES admin_users(id),
+ CONSTRAINT admin_company_company FOREIGN KEY(company_id) REFERENCES companies(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS promotions (
+ id CHAR(36) PRIMARY KEY, company_id VARCHAR(40) NOT NULL, slug VARCHAR(180) NOT NULL,
+ kind VARCHAR(32) NOT NULL, template VARCHAR(32) NOT NULL, title_es VARCHAR(180) NOT NULL,
+ title_en VARCHAR(180) NOT NULL, description_es TEXT NOT NULL, description_en TEXT NOT NULL,
+ origin VARCHAR(180) NOT NULL DEFAULT '', destination VARCHAR(180) NOT NULL DEFAULT '',
+ origins_json TEXT NOT NULL, equipment VARCHAR(120) NOT NULL DEFAULT '', cargo VARCHAR(180) NOT NULL DEFAULT '',
+ frequency VARCHAR(120) NOT NULL DEFAULT '', starts_on VARCHAR(10) NOT NULL DEFAULT '', ends_on VARCHAR(10) NOT NULL DEFAULT '',
+ rate_amount DECIMAL(12,2) NULL, rate_currency VARCHAR(3) NOT NULL DEFAULT 'USD', rate_unit VARCHAR(40) NOT NULL DEFAULT '',
+ dispatch_phone VARCHAR(40) NOT NULL DEFAULT '', dispatch_email VARCHAR(254) NOT NULL DEFAULT '', contact_extra TEXT NOT NULL,
+ accepts_applications TINYINT NOT NULL DEFAULT 0, status VARCHAR(20) NOT NULL DEFAULT 'draft', featured TINYINT NOT NULL DEFAULT 0,
+ image_id CHAR(36) NULL, created_by CHAR(36) NULL, updated_by CHAR(36) NULL,
+ created_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL,
+ UNIQUE KEY promotion_slug(slug), INDEX promotion_public(company_id,status,starts_on,ends_on,featured),
+ CONSTRAINT promotion_company FOREIGN KEY(company_id) REFERENCES companies(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS promotion_media (
+ id CHAR(36) PRIMARY KEY, promotion_id CHAR(36) NOT NULL, filename VARCHAR(120) NOT NULL,
+ mime_type VARCHAR(50) NOT NULL, byte_size INT UNSIGNED NOT NULL, content MEDIUMBLOB NOT NULL, created_at VARCHAR(40) NOT NULL,
+ INDEX promotion_media_owner(promotion_id), CONSTRAINT media_promotion FOREIGN KEY(promotion_id) REFERENCES promotions(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS promotion_audit (
+ id CHAR(36) PRIMARY KEY, user_id CHAR(36) NULL, company_id VARCHAR(40) NOT NULL, promotion_id CHAR(36) NOT NULL,
+ action VARCHAR(40) NOT NULL, changes_json TEXT NOT NULL, created_at VARCHAR(40) NOT NULL,
+ INDEX promotion_audit_item(promotion_id,created_at), CONSTRAINT audit_company FOREIGN KEY(company_id) REFERENCES companies(id),
+ CONSTRAINT audit_promotion FOREIGN KEY(promotion_id) REFERENCES promotions(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

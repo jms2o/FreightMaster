@@ -26,6 +26,11 @@ async function initialize(){
   if(!initialized){initialized=(async()=>{
     const sql=await readFile(path.join(process.cwd(),'db/mysql.sql'),'utf8');
     for(const statement of sql.split(';').map(s=>s.trim()).filter(Boolean))await connection().query(statement);
+    // Safe additive migration for databases created before promotion applications were linked.
+    for(const [column,type] of [['company_id','VARCHAR(40) NULL'],['promotion_id','CHAR(36) NULL']] as const){
+      const [rows]=await connection().execute('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?',['driver_applications',column]);
+      if(!(rows as unknown[]).length)await connection().query(`ALTER TABLE driver_applications ADD COLUMN ${column} ${type}`);
+    }
   })().catch(error=>{initialized=undefined;throw error});}
   return initialized;
 }

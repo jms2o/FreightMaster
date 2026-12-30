@@ -13,6 +13,7 @@ type Application = {
     company: string;
     status: ApplicationStatus;
     created_at: string;
+    promotion_title?: string|null;
 };
 type DocumentRecord = {
     id: string;
@@ -27,13 +28,14 @@ type ApplicationData = {
 };
 export default function Applications() {
     const { t, dateLocale } = useLanguage();
+    const [promotionId,setPromotionId]=useState('');
     const [data, setData] = useState<ApplicationData>({ applications: [], documents: [] });
     const [loading, setLoading] = useState(true), [error, setError] = useState(''), [saving, setSaving] = useState('');
     async function load(signal?: AbortSignal) {
         setLoading(true);
         setError('');
         try {
-            const response = await fetch('/api/control/applications', { cache: 'no-store', signal });
+            const response = await fetch(`/api/control/applications${promotionId?`?promotion=${encodeURIComponent(promotionId)}`:''}`, { cache: 'no-store', signal });
             const result = await response.json() as ApplicationData & {
                 error?: string;
             };
@@ -51,7 +53,8 @@ export default function Applications() {
                 setLoading(false);
         }
     }
-    useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, []);
+    useEffect(() => { setPromotionId(new URLSearchParams(window.location.search).get('promotion')||''); }, []);
+    useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [promotionId]);
     async function update(id: string, status: ApplicationStatus) {
         setSaving(id);
         setError('');
@@ -76,7 +79,7 @@ export default function Applications() {
     {error && <p className="error" role="alert">{t(error)}</p>}
     {loading ? <SkeletonList label={t("Cargando solicitudes de choferes")} kind="application"/> : error && data.applications.length === 0 ? null : data.applications.length === 0 ? <p className="empty">{t("Todav\u00EDa no hay solicitudes. Se reciben desde ")}<a href="/trabaja-con-nosotros">{t("Trabaja con nosotros")}</a>.</p> : <div className="application-records">{data.applications.map(application => {
                 const documents = data.documents.filter(document => document.application_id === application.id);
-                return <details key={application.id} className="application-record"><summary><span className="applicant-icon"><UserRound size={20}/></span><span><b>{application.name}</b><small>{new Date(application.created_at).toLocaleDateString(dateLocale, { timeZone: 'UTC' })} · {documents.length}{t(" documentos")}</small></span><span className={`application-status status-${application.status}`}>{t(STATUS_LABELS[application.status] || 'En revisión')}</span></summary><div className="application-record-body">
+                return <details key={application.id} className="application-record"><summary><span className="applicant-icon"><UserRound size={20}/></span><span><b>{application.name}</b><small>{new Date(application.created_at).toLocaleDateString(dateLocale, { timeZone: 'UTC' })} · {documents.length}{t(" documentos")}{application.promotion_title?` · ${application.promotion_title}`:''}</small></span><span className={`application-status status-${application.status}`}>{t(STATUS_LABELS[application.status] || 'En revisión')}</span></summary><div className="application-record-body">
         <dl><div><dt>{t("Correo")}</dt><dd><a href={`mailto:${application.email}`}>{application.email}</a></dd></div><div><dt>{t("Tel\u00E9fono")}</dt><dd><a href={`tel:${application.phone.replace(/[^+\d]/g, '')}`}>{application.phone}</a></dd></div>{application.company && <div><dt>{t("Empresa o raz\u00F3n social")}</dt><dd>{application.company}</dd></div>}<div><dt>{t("Folio")}</dt><dd>{application.id.toUpperCase()}</dd></div></dl>
         <label className="application-review-status" htmlFor={`status-${application.id}`}>{t("Estado de revisi\u00F3n")}<select id={`status-${application.id}`} value={application.status} disabled={Boolean(saving)} onChange={event => void update(application.id, event.currentTarget.value as ApplicationStatus)}>{APPLICATION_STATUSES.map(status => <option key={status} value={status}>{t(STATUS_LABELS[status])}</option>)}</select></label>
         {saving === application.id && <p role="status" className="application-help">{t("Guardando estado\u2026")}</p>}
