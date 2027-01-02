@@ -9,13 +9,15 @@ assert.deepEqual(applicationScopeFromGrants(false,grants,'review').companyIds,[]
 assert.deepEqual(applicationScopeFromGrants(false,grants,'download').companyIds,[]);
 const sqlite=new DatabaseSync(':memory:');
 sqlite.exec(`CREATE TABLE promotions(id TEXT PRIMARY KEY,title_es TEXT);
- CREATE TABLE driver_applications(id TEXT PRIMARY KEY,name TEXT,email TEXT,phone TEXT,company TEXT,company_id TEXT,promotion_id TEXT,status TEXT,created_at TEXT,updated_at TEXT);
+ CREATE TABLE driver_applications(id TEXT PRIMARY KEY,name TEXT,email TEXT,phone TEXT,company TEXT,company_id TEXT,promotion_id TEXT,status TEXT,created_at TEXT,updated_at TEXT,tracking_number TEXT);
+ CREATE TABLE driver_application_status_history(id TEXT PRIMARY KEY,application_id TEXT,from_status TEXT,to_status TEXT,actor_kind TEXT,admin_user_id TEXT,created_at TEXT);
+ CREATE TABLE admin_users(id TEXT PRIMARY KEY,name TEXT);
  CREATE TABLE driver_application_documents(id TEXT PRIMARY KEY,application_id TEXT,kind TEXT,filename TEXT,mime_type TEXT,byte_size INTEGER,content BLOB);`);
 const db={prepare(sql){const call=(values=[])=>({bind:(...v)=>call(v),first:async()=>sqlite.prepare(sql).get(...values)||null,all:async()=>({results:sqlite.prepare(sql).all(...values)}),run:async()=>{sqlite.prepare(sql).run(...values);return {success:true}}});return call();}};
 const records=['fm-logistics','freight-master',null].map((company_id,i)=>{
  const id=crypto.randomUUID(),document=crypto.randomUUID(),content=Buffer.from('%PDF-1.7\nFICTIONAL PRIVATE DOCUMENT '+i+'\n%%EOF');
  // Misleading declared names deliberately match the OTHER company or a historical name.
- sqlite.prepare('INSERT INTO driver_applications VALUES(?,?,?,?,?,?,?,?,?,?)').run(id,'Fictional Driver','fiction@example.test','5550000000',i===0?'Freight Master':'FM Logistics Corp',company_id,null,'new','2026-01-01','2026-01-01');
+ sqlite.prepare('INSERT INTO driver_applications VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(id,'Fictional Driver','fiction@example.test','5550000000',i===0?'Freight Master':'FM Logistics Corp',company_id,null,'new','2026-01-01','2026-01-01',null);
  sqlite.prepare('INSERT INTO driver_application_documents VALUES(?,?,?,?,?,?,?)').run(document,id,'insurance','insurance.pdf','application/pdf',content.length,content);
  return {id,document,content};
 });

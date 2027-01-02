@@ -2,14 +2,16 @@
 import {useLanguage} from "@/app/language";
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
-import { ArrowUpRight, Check, CheckCircle2, FileUp, LoaderCircle, X } from 'lucide-react';
-import { DRIVER_REQUIREMENTS, MAX_DOCUMENT_BYTES } from '@/lib/recruitment';
+import { ArrowUpRight, Check, CheckCircle2, Copy, FileUp, LoaderCircle, X } from 'lucide-react';
+import { DRIVER_REQUIREMENTS, MAX_DOCUMENT_BYTES } from '@/lib/recruitment-constants';
 export default function ApplicationForm({promotionId='',companyName='Freight Master',companyId='freight-master'}:{promotionId?:string;companyName?:string;companyId?:string}) {
     const { t,locale } = useLanguage();
     const [selected, setSelected] = useState<Record<string, string>>({});
     const [error, setError] = useState('');
     const [reference, setReference] = useState('');
     const [busy, setBusy] = useState(false);
+    const [dirty,setDirty]=useState(false),[copied,setCopied]=useState(false);
+    useEffect(()=>{const warn=(event:BeforeUnloadEvent)=>{if(dirty&&!reference){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty,reference]);
     const [registered,setRegistered]=useState(false),[reusable,setReusable]=useState<string[]>([]),[reuse,setReuse]=useState(false),[saveDocuments,setSaveDocuments]=useState(false);
     useEffect(()=>{fetch(`/api/driver/documents?company=${encodeURIComponent(companyId)}`,{cache:'no-store'}).then(r=>r.json()).then(result=>{setRegistered(Boolean(result.authenticated));setReusable((result.documents||[]).map((document:{kind:string})=>document.kind))}).catch(()=>{});},[companyId]);
     const errorRef = useRef<HTMLParagraphElement>(null);
@@ -50,6 +52,7 @@ export default function ApplicationForm({promotionId='',companyName='Freight Mas
             if (!response.ok || !result.reference)
                 throw Error(result.error || 'No pudimos guardar tu solicitud. Intenta nuevamente.');
             setReference(result.reference);
+            setDirty(false);
             form.reset();
             setSelected({});
         }
@@ -62,8 +65,8 @@ export default function ApplicationForm({promotionId='',companyName='Freight Mas
         }
     }
     if (reference)
-        return <section className="application-received" role="status" aria-live="polite"><CheckCircle2 size={44} strokeWidth={1.3}/><span className="eyebrow dark">{t("SOLICITUD REGISTRADA")}</span><h2>{t("Recibimos tus")}<br />{t("documentos.")}</h2><p>{(locale==='en'?`Your application is awaiting review by ${companyName}.`:`Tu solicitud está pendiente de revisión por ${companyName}.`)}</p><p>{t("Conserva tu folio:")}</p><strong className="application-reference">{reference}</strong><a className="button wine" href="/">{t("Volver al inicio ")}<ArrowUpRight size={18}/></a></section>;
-    return <form className="application-form" onSubmit={submit} aria-busy={busy}>
+        return <section className="application-received" role="status" aria-live="polite"><CheckCircle2 size={44} strokeWidth={1.3}/><span className="eyebrow dark">{t("SOLICITUD REGISTRADA")}</span><h2>{locale==='en'?'Application received':'Solicitud recibida'}</h2><p>{(locale==='en'?`Your application is awaiting review by ${companyName}.`:`Tu solicitud está pendiente de revisión por ${companyName}.`)}</p><p>{t("Conserva tu folio:")}</p><strong className="application-reference">{reference}</strong><button type="button" className="application-copy" onClick={()=>void navigator.clipboard.writeText(reference).then(()=>setCopied(true))}><Copy size={16}/>{copied?(locale==='en'?'Copied':'Copiado'):(locale==='en'?'Copy number':'Copiar folio')}</button><div className="application-confirm-links"><a className="button wine" href="/seguimiento">{locale==='en'?'Track my application':'Consultar mi solicitud'}<ArrowUpRight size={18}/></a><a href="/">{locale==='en'?'Back to home':'Volver al inicio'}</a></div></section>;
+    return <form className="application-form" onSubmit={submit} onChange={()=>setDirty(true)} aria-busy={busy}>
     {promotionId&&<input type="hidden" name="promotion_id" value={promotionId}/>}
     <fieldset disabled={busy}>
       <legend>{t("02 / TU SOLICITUD")}</legend><h2>{t("Cu\u00E9ntanos de ti.")}</h2><p className="application-help">{t("Los campos marcados con * son obligatorios.")}</p>
