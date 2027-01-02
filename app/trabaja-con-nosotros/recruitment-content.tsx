@@ -1,7 +1,7 @@
 'use client';
 import {useLanguage,LanguageSwitcher} from "@/app/language";
 import { ArrowLeft, ArrowDown, FileCheck2, ShieldCheck, Truck } from 'lucide-react';
-import { DRIVER_REQUIREMENTS } from '@/lib/recruitment';
+import { DRIVER_REQUIREMENTS } from '@/lib/recruitment-constants';
 import ApplicationForm from './application-form';
 export default function RecruitmentPage({insurance=null}:{insurance?:{certificate_holder:string;certificate_address:string;applications_enabled:number}|null}) {
     const { t,locale } = useLanguage();
@@ -9,7 +9,7 @@ export default function RecruitmentPage({insurance=null}:{insurance?:{certificat
     return <>
     <header className="recruitment-header">
       <a className="brand" href="/" aria-label={t("Freight Master — inicio")}><img src="/freight-master-transparent-e37568de.png" alt="Freight Master" width="1891" height="831"/></a>
-      <a className="text-link" href="/"><ArrowLeft size={17}/>{t(" Volver al inicio")}</a>
+      <a className="text-link" href="/"><ArrowLeft size={17}/>{t(" Volver al inicio")}</a><a className="text-link" href="/oportunidades">{locale==='en'?'All opportunities':'Todas las oportunidades'}</a><a className="text-link" href="/seguimiento">{locale==='en'?'Track an application':'Seguimiento'}</a>
     <LanguageSwitcher/></header>
     <main className="recruitment-page">
       <section className="recruitment-intro" aria-labelledby="recruitment-title">

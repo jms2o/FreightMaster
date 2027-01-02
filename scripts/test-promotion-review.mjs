@@ -36,7 +36,7 @@ const result=await submitApplication(request(form()),services);assert.equal(resu
 assert.equal(saved.filter(row=>row.sql.includes('INSERT INTO driver_application_documents')).length,6);
 assert.equal(saved.filter(row=>row.sql.includes('INSERT INTO driver_application_document_versions')).length,6);
 assert.equal(saved.filter(row=>row.sql.includes('INSERT INTO driver_document_versions')).length,0);
-assert.deepEqual(saved.find(row=>row.sql.includes('INSERT INTO driver_applications')).values.slice(-2),[company,promotionId]);
+assert.deepEqual(saved.find(row=>row.sql.includes('INSERT INTO driver_applications')).values.slice(-3,-1),[company,promotionId]);
 assert.equal(saved.find(row=>row.sql.includes('INSERT INTO driver_applications')).values[4],'Declared Company');
 assert.ok(lookups.every(values=>values[2]===(values[1]==='insurance'?company:'')));
 console.log('PASS: rate and status transition permissions, registered driver reuse consent, company-specific insurance and immutable application snapshots.');

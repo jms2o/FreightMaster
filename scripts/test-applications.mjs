@@ -6,13 +6,15 @@ import {DRIVER_REQUIREMENTS,MAX_APPLICATION_BYTES,MAX_DOCUMENT_BYTES,submitAppli
 
 const sqlite=new DatabaseSync(':memory:');
 sqlite.exec(`PRAGMA foreign_keys=ON;
- CREATE TABLE driver_applications(id TEXT PRIMARY KEY,name TEXT,email TEXT,phone TEXT,company TEXT,status TEXT,consented_at TEXT,created_at TEXT,updated_at TEXT,company_id TEXT,promotion_id TEXT);
+ CREATE TABLE driver_applications(id TEXT PRIMARY KEY,name TEXT,email TEXT,phone TEXT,company TEXT,status TEXT,consented_at TEXT,created_at TEXT,updated_at TEXT,company_id TEXT,promotion_id TEXT,tracking_number TEXT UNIQUE);
+ CREATE TABLE driver_application_status_history(id TEXT PRIMARY KEY,application_id TEXT,from_status TEXT,to_status TEXT,actor_kind TEXT,admin_user_id TEXT,created_at TEXT);
+ CREATE TABLE admin_users(id TEXT PRIMARY KEY,name TEXT);
  CREATE TABLE promotions(id TEXT PRIMARY KEY,title_es TEXT);
  CREATE TABLE company_insurance_settings(company_id TEXT,certificate_holder TEXT,certificate_address TEXT,applications_enabled INTEGER);
  INSERT INTO company_insurance_settings VALUES ('freight-master','TEST HOLDER','TEST ADDRESS',1);
  CREATE TABLE driver_application_documents(id TEXT PRIMARY KEY,application_id TEXT REFERENCES driver_applications(id),kind TEXT,filename TEXT,mime_type TEXT,byte_size INTEGER,content BLOB,created_at TEXT,UNIQUE(application_id,kind));`);
 let failDocument=false,admin=false,limited=false;
-const database={prepare(sql){
+const database={prepare(rawSql){const sql=rawSql.replace(/ FOR UPDATE$/,'');
  const call=(values=[])=>({
   async first(){return sqlite.prepare(sql).get(...values)||null;},
   async all(){return {results:sqlite.prepare(sql).all(...values)};},
@@ -27,7 +29,7 @@ const pdf=new TextEncoder().encode('%PDF-1.7\nSynthetic test document\n%%EOF');
 function form(){const f=new FormData();for(const [key,value] of Object.entries({name:"Driver ' Test",email:'driver@example.test',phone:'+1 555 010 1234',company:'',consent:'yes'}))f.set(key,value);for(const r of DRIVER_REQUIREMENTS)f.set(r.key,new File([pdf],'../../document.pdf',{type:'application/pdf'}));return f;}
 function request(data=form(),origin='https://freight.test'){return new Request('https://freight.test/api/applications',{method:'POST',headers:{origin},body:data});}
 const counts=()=>[sqlite.prepare('SELECT COUNT(*) AS n FROM driver_applications').get().n,sqlite.prepare('SELECT COUNT(*) AS n FROM driver_application_documents').get().n];
-let response=await submitApplication(request(),services);assert.equal(response.status,201);const {reference}=await response.json();assert.match(reference,/^[A-F0-9-]{36}$/);assert.deepEqual(counts(),[1,6]);
+let response=await submitApplication(request(),services);assert.equal(response.status,201);const {reference}=await response.json();assert.match(reference,/^FM-\d{4}(?:-[A-F0-9]{4}){5}$/);assert.deepEqual(counts(),[1,6]);
 const saved=sqlite.prepare('SELECT * FROM driver_applications').get();assert.equal(saved.name,"Driver ' Test");
 const documents=sqlite.prepare('SELECT * FROM driver_application_documents').all();assert(documents.every(d=>d.filename.endsWith('.pdf')&&!d.filename.includes('/')));assert.deepEqual(new Uint8Array(documents[0].content),pdf);
 for(const mutate of [f=>f.delete('w9'),f=>f.delete('consent'),f=>f.set('email','invalid'),f=>f.append('cdl',new File([pdf],'extra.pdf',{type:'application/pdf'})),f=>f.set('registration',new File(['<script>bad</script>'],'fake.pdf',{type:'application/pdf'})),f=>f.set('w9',new File([pdf],'document.svg',{type:'image/svg+xml'})),f=>f.set('website','bot'),f=>f.append('name','second name')]){const f=form();mutate(f);assert.equal((await submitApplication(request(f),services)).status,400);assert.deepEqual(counts(),[1,6]);}

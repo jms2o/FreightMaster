@@ -75,7 +75,7 @@ const mobileToggle=publicHeader.props.children.find(child=>child?.props?.classNa
 assert.equal(mobileToggle.props['aria-controls'],publicDialog.props.id);assert.equal(publicDialog.props['aria-labelledby'],'site-menu-title');
 mobileToggle.props.onClick();assert.equal(menuOpened,1);
 const mobileNav=publicDialog.props.children.find(child=>child?.type==='nav');
-for(const href of ['#servicios','#experiencia','/trabaja-con-nosotros'])assert.ok(mobileNav.props.children.some(child=>child?.props?.href===href));
+for(const href of ['/#servicios','/#experiencia','/trabaja-con-nosotros','/seguimiento'])assert.ok(mobileNav.props.children.some(child=>child?.props?.href===href));
 mobileNav.props.children.find(child=>child?.type==='button').props.onClick();assert.equal(driverOpened,1);assert.equal(menuClosed,1);
 publicDialog.props.onClose();assert.equal(toggleFocused,1);
 // Both language choices are available in server-rendered output.

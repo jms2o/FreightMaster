@@ -44,7 +44,17 @@ CREATE TABLE IF NOT EXISTS driver_applications (
  phone VARCHAR(40) NOT NULL, company VARCHAR(150) NOT NULL DEFAULT '',
  status VARCHAR(20) NOT NULL DEFAULT 'new', consented_at VARCHAR(40) NOT NULL,
  created_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL,
+ tracking_number VARCHAR(40) NULL, UNIQUE KEY application_tracking_number(tracking_number),
  INDEX application_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS driver_application_status_history (
+ id CHAR(36) PRIMARY KEY, application_id CHAR(36) NOT NULL,
+ from_status VARCHAR(20) NULL, to_status VARCHAR(20) NOT NULL,
+ actor_kind VARCHAR(20) NOT NULL, admin_user_id CHAR(36) NULL,
+ created_at VARCHAR(40) NOT NULL,
+ INDEX status_history_application(application_id,created_at),
+ CONSTRAINT status_history_owner FOREIGN KEY(application_id) REFERENCES driver_applications(id),
+ CONSTRAINT status_history_admin FOREIGN KEY(admin_user_id) REFERENCES admin_users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TABLE IF NOT EXISTS driver_application_documents (
  id CHAR(36) PRIMARY KEY, application_id CHAR(36) NOT NULL, kind VARCHAR(30) NOT NULL,
@@ -109,6 +119,7 @@ CREATE TABLE IF NOT EXISTS promotions (
  accepts_applications TINYINT NOT NULL DEFAULT 0, status VARCHAR(20) NOT NULL DEFAULT 'draft', featured TINYINT NOT NULL DEFAULT 0,
  image_id CHAR(36) NULL, created_by CHAR(36) NULL, updated_by CHAR(36) NULL,
  created_at VARCHAR(40) NOT NULL, updated_at VARCHAR(40) NOT NULL,
+ deleted_at VARCHAR(40) NULL, deleted_by CHAR(36) NULL,
  UNIQUE KEY promotion_slug(slug), INDEX promotion_public(company_id,status,starts_on,ends_on,featured),
  CONSTRAINT promotion_company FOREIGN KEY(company_id) REFERENCES companies(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -122,4 +133,11 @@ CREATE TABLE IF NOT EXISTS promotion_audit (
  action VARCHAR(40) NOT NULL, changes_json TEXT NOT NULL, created_at VARCHAR(40) NOT NULL,
  INDEX promotion_audit_item(promotion_id,created_at), CONSTRAINT audit_company FOREIGN KEY(company_id) REFERENCES companies(id),
  CONSTRAINT audit_promotion FOREIGN KEY(promotion_id) REFERENCES promotions(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS promotion_delete_challenges (
+ id CHAR(36) PRIMARY KEY, promotion_id CHAR(36) NOT NULL, session_hash CHAR(64) NOT NULL,
+ pin_digest CHAR(64) NOT NULL, attempts TINYINT NOT NULL DEFAULT 0,
+ expires_at BIGINT NOT NULL, used_at VARCHAR(40) NULL, created_at VARCHAR(40) NOT NULL,
+ INDEX delete_challenge_lookup(promotion_id,session_hash,expires_at),
+ CONSTRAINT delete_challenge_promotion FOREIGN KEY(promotion_id) REFERENCES promotions(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

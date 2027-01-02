@@ -1,6 +1,6 @@
 # Freight Master
 
-Prototipo web de logística para Node.js 24, Next.js y MySQL, preparado para el alojamiento Node.js de Hostinger. Incluye portada con imagen fija optimizada, servicios interactivos, cotizaciones persistentes, administración de choferes e itinerarios y un chat guiado con ID/PIN.
+Web de logística para Node.js 24, Next.js y MySQL, preparada para el alojamiento Node.js de Hostinger. Incluye oportunidades bilingües, postulaciones con folio de seguimiento, cotizaciones persistentes, administración de choferes e itinerarios y acceso de choferes con ID/PIN.
 
 ## Desplegar
 
@@ -17,7 +17,9 @@ Para producción: `pnpm run build` y `pnpm start`. La portada puede compilar sin
 
 ## Accesos
 
-La administración está en `/control`. El acceso principal usa `ADMIN_USERNAME` y `ADMIN_PASSWORD` del servidor. Dentro de Usuarios administradores puedes crear cuentas personales adicionales guardadas en MySQL, con contraseñas protegidas mediante scrypt y sal aleatoria. Todas las cuentas administrativas tienen acceso completo al panel y pueden crear otras cuentas. El inicio de sesión conserva sesiones opacas, expiración de una hora, revocación por cambio de clave y límite de intentos por usuario y global. No depende de una cuenta de ChatGPT. Los choferes entran por el mismo chat de la portada y solo consultan las paradas que se les asignen.
+La administración está en `/control`. El acceso principal usa `ADMIN_USERNAME` y `ADMIN_PASSWORD` del servidor. Dentro de Usuarios administradores puedes crear cuentas personales adicionales guardadas en MySQL, con contraseñas protegidas mediante scrypt y sal aleatoria. Esas cuentas requieren permisos explícitos por módulo y empresa; la cuenta principal conserva el acceso global y la cola histórica. El inicio de sesión conserva sesiones opacas, expiración de una hora, revocación por cambio de clave y límite de intentos por usuario y global. No depende de una cuenta de ChatGPT. Los choferes entran por el mismo chat de la portada y solo consultan las paradas que se les asignen.
+
+Las oportunidades públicas están en `/oportunidades`. El panel `/control/promociones` permite crear, publicar y eliminar lógicamente según permisos. Cada solicitud recibe un folio aleatorio; el titular puede consultar únicamente estado y fechas en `/seguimiento`. Consulta [HOSTINGER.md](HOSTINGER.md#experiencia-de-oportunidades-eliminación-y-seguimiento) para la migración y las pruebas de staging.
 
 El chat público orienta sobre servicios y cotizaciones. La ubicación y las condiciones de seguridad se configuran desde el panel; si faltan, el chat lo indica. No hay IA conectada, seguimiento GPS, envío de correos o WhatsApp. El dictado compatible transforma voz en texto para revisar antes del envío; no almacena notas de audio.
 

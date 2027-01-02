@@ -26,6 +26,7 @@ export default function Home() {
     const [quote, setQuote] = useState('');
     const chatEnd = useRef<HTMLDivElement>(null);
     const chatPanel=useRef<HTMLElement>(null);
+    useEffect(()=>{if(new URLSearchParams(window.location.search).get('driver-access')==='1'){openChat('login');window.history.replaceState(null,'',window.location.pathname+window.location.hash);}},[]);
     useEffect(()=>{
         if(!chat)return;
         const viewport=window.visualViewport,panel=chatPanel.current;if(!viewport||!panel)return;

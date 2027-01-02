@@ -1,97 +1,28 @@
 'use client';
-import {useLanguage} from "@/app/language";
-import { useEffect, useState } from 'react';
-import { Download, RefreshCw, UserRound } from 'lucide-react';
-import { APPLICATION_STATUSES, DRIVER_REQUIREMENTS, STATUS_LABELS } from '@/lib/recruitment';
-import type { ApplicationStatus } from '@/lib/recruitment';
-import { SkeletonList } from '../loading-skeletons';
-type Application = {
-    id: string;
-    name: string;
-    email: string;
-    phone: string;
-    company: string;
-    status: ApplicationStatus;
-    created_at: string;
-    promotion_title?: string|null;
-};
-type DocumentRecord = {
-    id: string;
-    application_id: string;
-    kind: string;
-    filename: string;
-    byte_size: number;
-};
-type ApplicationData = {
-    applications: Application[];
-    documents: DocumentRecord[];
-    canReviewUnassigned?: boolean;
-};
-export default function Applications() {
-    const { t, dateLocale } = useLanguage();
-    const [promotionId,setPromotionId]=useState('');
-    const [unassigned,setUnassigned]=useState(false);
-    const [data, setData] = useState<ApplicationData>({ applications: [], documents: [] });
-    const [loading, setLoading] = useState(true), [error, setError] = useState(''), [saving, setSaving] = useState('');
-    async function load(signal?: AbortSignal) {
-        setLoading(true);
-        setError('');
-        try {
-            const response = await fetch(`/api/control/applications${unassigned?'?queue=unassigned':promotionId?`?promotion=${encodeURIComponent(promotionId)}`:''}`, { cache: 'no-store', signal });
-            const result = await response.json() as ApplicationData & {
-                error?: string;
-            };
-            if (!response.ok)
-                throw Error(result.error || 'No se pudieron cargar las solicitudes.');
-            setData(result);
-        }
-        catch (cause) {
-            if (signal?.aborted)
-                return;
-            setError(cause instanceof Error ? cause.message : 'No se pudieron cargar las solicitudes.');
-        }
-        finally {
-            if (!signal?.aborted)
-                setLoading(false);
-        }
-    }
-    useEffect(() => { setPromotionId(new URLSearchParams(window.location.search).get('promotion')||''); }, []);
-    useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [promotionId,unassigned]);
-    async function update(id: string, status: ApplicationStatus) {
-        setSaving(id);
-        setError('');
-        try {
-            const response = await fetch('/api/control/applications', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, status }) });
-            const result = await response.json() as {
-                error?: string;
-            };
-            if (!response.ok)
-                throw Error(result.error || 'No se pudo actualizar la solicitud.');
-            setData(current => ({ ...current, applications: current.applications.map(application => application.id === id ? { ...application, status } : application) }));
-        }
-        catch (cause) {
-            setError(cause instanceof Error ? cause.message : 'No se pudo actualizar la solicitud.');
-        }
-        finally {
-            setSaving('');
-        }
-    }
-    return <section className="control-applications" id="postulaciones" aria-labelledby="applications-title">
-    <div className="applications-heading"><div><span className="eyebrow dark">{t("RECLUTAMIENTO")}</span><h2 id="applications-title">{t("Solicitudes de choferes ")}{!loading && !error && <small>({data.applications.length})</small>}</h2><p>{t("Consulta las 100 solicitudes m\u00E1s recientes y descarga sus documentos. El acceso operativo de un chofer se crea por separado.")}</p></div><button className="applications-refresh" type="button" disabled={loading} onClick={() => void load()}><RefreshCw size={16}/>{t(" Actualizar")}</button></div>
-    {data.canReviewUnassigned&&<button className="applications-refresh" onClick={()=>setUnassigned(v=>!v)}>{unassigned?"Ver solicitudes asignadas / Assigned applications":"Cola histórica restringida / Restricted historical queue"}</button>}
-    {unassigned&&<p>Revisión exclusiva del administrador principal. La empresa declarada por el chofer no determina la destinataria. / Superadministrator review only; the driver’s declared company does not determine the recipient.</p>}
-    {error && <p className="error" role="alert">{t(error)}</p>}
-    {loading ? <SkeletonList label={t("Cargando solicitudes de choferes")} kind="application"/> : error && data.applications.length === 0 ? null : data.applications.length === 0 ? <p className="empty">{t("Todav\u00EDa no hay solicitudes. Se reciben desde ")}<a href="/trabaja-con-nosotros">{t("Trabaja con nosotros")}</a>.</p> : <div className="application-records">{data.applications.map(application => {
-                const documents = data.documents.filter(document => document.application_id === application.id);
-                return <details key={application.id} className="application-record"><summary><span className="applicant-icon"><UserRound size={20}/></span><span><b>{application.name}</b><small>{new Date(application.created_at).toLocaleDateString(dateLocale, { timeZone: 'UTC' })} · {documents.length}{t(" documentos")}{application.promotion_title?` · ${application.promotion_title}`:''}</small></span><span className={`application-status status-${application.status}`}>{t(STATUS_LABELS[application.status] || 'En revisión')}</span></summary><div className="application-record-body">
-        <dl><div><dt>{t("Correo")}</dt><dd><a href={`mailto:${application.email}`}>{application.email}</a></dd></div><div><dt>{t("Tel\u00E9fono")}</dt><dd><a href={`tel:${application.phone.replace(/[^+\d]/g, '')}`}>{application.phone}</a></dd></div>{application.company && <div><dt>{t("Empresa o raz\u00F3n social")}</dt><dd>{application.company}</dd></div>}<div><dt>{t("Folio")}</dt><dd>{application.id.toUpperCase()}</dd></div></dl>
-        <label className="application-review-status" htmlFor={`status-${application.id}`}>{t("Estado de revisi\u00F3n")}<select id={`status-${application.id}`} value={application.status} disabled={Boolean(saving)} onChange={event => void update(application.id, event.currentTarget.value as ApplicationStatus)}>{APPLICATION_STATUSES.map(status => <option key={status} value={status}>{t(STATUS_LABELS[status])}</option>)}</select></label>
-        {saving === application.id && <p role="status" className="application-help">{t("Guardando estado\u2026")}</p>}
-        <h3>{t("Documentaci\u00F3n")}</h3><div className="application-downloads">{DRIVER_REQUIREMENTS.map(requirement => {
-                        const document = documents.find(item => item.kind === requirement.key);
-                        return document ? <a key={requirement.key} href={`/api/control/applications/${application.id}/documents/${document.id}`} download={document.filename}><span><b>{t(requirement.label)}</b><small>{(document.byte_size / 1024).toFixed(0)} KB</small></span><Download size={18}/></a> : <p key={requirement.key}>{t(requirement.label)}{t(": sin documento")}</p>;
-                    })}</div>
-      </div></details>;
-            })}</div>}
-  </section>;
+import {useEffect,useState} from 'react';
+import {Download,RefreshCw,UserRound} from 'lucide-react';
+import {useLanguage} from '@/app/language';
+import {APPLICATION_STATUSES,DRIVER_REQUIREMENTS,STATUS_LABELS} from '@/lib/recruitment-constants';
+import type {ApplicationStatus} from '@/lib/recruitment-constants';
+import {SkeletonList} from '../loading-skeletons';
+
+type Application={id:string;name:string;email:string;phone:string;company:string;company_id:string|null;tracking_number:string|null;status:ApplicationStatus;created_at:string;updated_at:string;promotion_title?:string|null};
+type DocumentRecord={id:string;application_id:string;kind:string;filename:string;byte_size:number};
+type History={application_id:string;from_status:string|null;to_status:string;actor_kind:string;actor_name:string|null;created_at:string};
+type Data={applications:Application[];documents:DocumentRecord[];history:History[];companies:string[];reviewCompanies:string[];downloadCompanies:string[];canReviewUnassigned?:boolean};
+const initial:Data={applications:[],documents:[],history:[],companies:[],reviewCompanies:[],downloadCompanies:[]};
+export default function Applications(){
+ const {locale,dateLocale,t}=useLanguage(),en=locale==='en';
+ const [promotionId,setPromotionId]=useState(''),[unassigned,setUnassigned]=useState(false),[folio,setFolio]=useState(''),[statusFilter,setStatusFilter]=useState(''),[companyFilter,setCompanyFilter]=useState('');
+ const [data,setData]=useState<Data>(initial),[loading,setLoading]=useState(true),[error,setError]=useState(''),[saving,setSaving]=useState('');
+ async function load(signal?:AbortSignal){setLoading(true);setError('');try{const query=new URLSearchParams();if(unassigned)query.set('queue','unassigned');if(promotionId)query.set('promotion',promotionId);if(folio.trim())query.set('folio',folio.trim().toUpperCase());if(statusFilter)query.set('status',statusFilter);if(companyFilter&&!unassigned)query.set('company',companyFilter);const response=await fetch(`/api/control/applications?${query}`,{cache:'no-store',signal}),result=await response.json();if(!response.ok)throw Error(result.error||'No se pudieron cargar las solicitudes.');setData(result)}catch(cause){if(!signal?.aborted)setError(cause instanceof Error?cause.message:'Error')}finally{if(!signal?.aborted)setLoading(false)}}
+ useEffect(()=>{setPromotionId(new URLSearchParams(window.location.search).get('promotion')||'')},[]);
+ useEffect(()=>{const controller=new AbortController();void load(controller.signal);return()=>controller.abort()},[promotionId,unassigned,statusFilter,companyFilter]);
+ async function update(id:string,status:ApplicationStatus){setSaving(id);setError('');try{const response=await fetch('/api/control/applications',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,status})}),result=await response.json();if(!response.ok)throw Error(result.error||'No se pudo actualizar.');await load()}catch(cause){setError(cause instanceof Error?cause.message:'Error')}finally{setSaving('')}}
+ return <section className="control-applications" id="postulaciones" aria-labelledby="applications-title"><div className="applications-heading"><div><span className="eyebrow dark">{t('RECLUTAMIENTO')}</span><h2 id="applications-title">{en?'Driver applications':'Solicitudes de choferes'} {!loading&&<small>({data.applications.length})</small>}</h2><p>{en?'Review applications, their documents and status history within your assigned companies.':'Revisa solicitudes, documentos e historial de estado de tus empresas autorizadas.'}</p></div><button className="applications-refresh" type="button" disabled={loading} onClick={()=>void load()}><RefreshCw size={16}/>{t(' Actualizar')}</button></div>
+ {data.canReviewUnassigned&&<button className="applications-refresh" onClick={()=>setUnassigned(value=>!value)}>{unassigned?(en?'Assigned applications':'Solicitudes asignadas'):(en?'Restricted historical queue':'Cola histórica restringida')}</button>}
+ {unassigned&&<p>{en?'Principal administrator only. The driver-declared company is not the receiving company.':'Solo el administrador principal. La empresa declarada por el chofer no determina la destinataria.'}</p>}
+ <form className="applications-filters" onSubmit={event=>{event.preventDefault();void load()}}><label>{t('Folio')}<input value={folio} onChange={event=>setFolio(event.target.value.toUpperCase())} placeholder="FM-2026-XXXX-XXXX-XXXX-XXXX-XXXX" maxLength={40}/></label><button type="submit" className="applications-refresh">{en?'Search':'Buscar'}</button><label>{en?'Status':'Estado'}<select value={statusFilter} onChange={event=>setStatusFilter(event.target.value)}><option value="">{en?'All':'Todos'}</option>{APPLICATION_STATUSES.map(status=><option key={status} value={status}>{t(STATUS_LABELS[status])}</option>)}</select></label>{!unassigned&&<label>{en?'Company':'Empresa'}<select value={companyFilter} onChange={event=>setCompanyFilter(event.target.value)}><option value="">{en?'All':'Todas'}</option>{data.companies.map(company=><option key={company} value={company}>{company==='fm-logistics'?'FM Logistics Corp':'Freight Master'}</option>)}</select></label>}</form>
+ {error&&<p className="error" role="alert">{error}</p>}
+ {loading?<SkeletonList label={t('Cargando solicitudes de choferes')} kind="application"/>:!data.applications.length?<p className="empty">{en?'No matching applications.':'No hay solicitudes que coincidan.'}</p>:<div className="application-records">{data.applications.map(application=>{const documents=data.documents.filter(document=>document.application_id===application.id),history=data.history.filter(event=>event.application_id===application.id),canDownload=data.downloadCompanies.includes(application.company_id||'')||data.canReviewUnassigned&&application.company_id===null,canReview=data.reviewCompanies.includes(application.company_id||'')||data.canReviewUnassigned&&application.company_id===null;return <details key={application.id} className="application-record"><summary><span className="applicant-icon"><UserRound size={20}/></span><span><b>{application.name}</b><small>{application.tracking_number||'—'} · {application.company_id==='fm-logistics'?'FM Logistics Corp':application.company_id==='freight-master'?'Freight Master':en?'Unassigned':'Sin asignar'} · {new Date(application.created_at).toLocaleDateString(dateLocale)} · {documents.length} {en?'documents':'documentos'}{application.promotion_title?` · ${application.promotion_title}`:''}</small></span><span className={`application-status status-${application.status}`}>{t(STATUS_LABELS[application.status])}</span></summary><div className="application-record-body"><dl><div><dt>{en?'Email':'Correo'}</dt><dd><a href={`mailto:${application.email}`}>{application.email}</a></dd></div><div><dt>{en?'Phone':'Teléfono'}</dt><dd><a href={`tel:${application.phone}`}>{application.phone}</a></dd></div>{application.company&&<div><dt>{en?'Driver-declared company':'Empresa declarada por el chofer'}</dt><dd>{application.company}</dd></div>}<div><dt>{t('Folio')}</dt><dd>{application.tracking_number||'—'}</dd></div></dl><label className="application-review-status">{en?'Review status':'Estado de revisión'}<select value={application.status} disabled={Boolean(saving)||!canReview} onChange={event=>void update(application.id,event.currentTarget.value as ApplicationStatus)}>{APPLICATION_STATUSES.map(status=><option key={status} value={status}>{t(STATUS_LABELS[status])}</option>)}</select></label>{saving===application.id&&<p role="status">{en?'Saving…':'Guardando…'}</p>}<h3>{en?'Documents':'Documentación'}</h3><div className="application-downloads">{DRIVER_REQUIREMENTS.map(requirement=>{const document=documents.find(item=>item.kind===requirement.key);return document?canDownload?<a key={requirement.key} href={`/api/control/applications/${application.id}/documents/${document.id}`} download={document.filename}><span><b>{t(requirement.label)}</b><small>{(document.byte_size/1024).toFixed(0)} KB</small></span><Download size={18}/></a>:<p key={requirement.key}>{t(requirement.label)} · {en?'Restricted':'Restringido'}</p>:<p key={requirement.key}>{t(requirement.label)} · {en?'Missing':'Sin documento'}</p>})}</div><h3>{en?'Status history':'Historial de estado'}</h3><ol className="application-history">{history.map((event,index)=><li key={index}><b>{t(STATUS_LABELS[event.to_status as ApplicationStatus]||event.to_status)}</b> · {new Date(event.created_at).toLocaleString(dateLocale)} · {event.actor_name||event.actor_kind}</li>)}</ol></div></details>})}</div>}</section>;
 }

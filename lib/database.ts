@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import {newTrackingNumber,isTrackingCollision} from './application-tracking.ts';
 
 export type BoundStatement = {
   first<T = Record<string, unknown>>(): Promise<T | null>;
@@ -38,6 +39,25 @@ async function initialize(){
     for(const [table,column,type] of [['drivers','company_id','VARCHAR(40) NULL'],['quotes','recipient_company_id','VARCHAR(40) NULL']] as const){
       const [rows]=await connection().execute('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?',[table,column]);
       if(!(rows as unknown[]).length)await connection().query(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    }
+    for(const [table,column,type] of [['promotions','deleted_at','VARCHAR(40) NULL'],['promotions','deleted_by','CHAR(36) NULL'],['driver_applications','tracking_number','VARCHAR(40) NULL']] as const){
+      const [rows]=await connection().execute('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?',[table,column]);
+      if(!(rows as unknown[]).length)await connection().query(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    }
+    for(const [table,index,ddl] of [['driver_applications','application_tracking_number','ALTER TABLE driver_applications ADD UNIQUE KEY application_tracking_number(tracking_number)'],['promotions','promotion_deleted','ALTER TABLE promotions ADD INDEX promotion_deleted(deleted_at)']] as const){
+      const [rows]=await connection().execute('SELECT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND INDEX_NAME=?',[table,index]);
+      if(!(rows as unknown[]).length)await connection().query(ddl);
+    }
+    while(true){
+      const [batch]=await connection().execute('SELECT id,company_id,created_at FROM driver_applications WHERE tracking_number IS NULL LIMIT 100') as [{id:string;company_id:string|null;created_at:string}[],unknown];
+      if(!batch.length)break;
+      for(const row of batch){
+        let saved=false;
+        for(let attempt=0;attempt<5&&!saved;attempt++){
+          try{await connection().execute('UPDATE driver_applications SET tracking_number=? WHERE id=? AND tracking_number IS NULL',[newTrackingNumber(row.company_id,row.created_at),row.id]);saved=true;}
+          catch(error){if(!isTrackingCollision(error)||attempt===4)throw error;}
+        }
+      }
     }
   })().catch(error=>{initialized=undefined;throw error});}
   return initialized;

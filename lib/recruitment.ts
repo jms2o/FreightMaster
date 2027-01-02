@@ -1,21 +1,13 @@
 import type {AppDatabase} from './database';
+import {insertApplicationWithTracking} from './application-tracking.ts';
+import {TRACKING_PATTERN} from './application-tracking.ts';
+import {DRIVER_REQUIREMENTS,MAX_DOCUMENT_BYTES,MAX_APPLICATION_BYTES,APPLICATION_STATUSES,STATUS_LABELS} from './recruitment-constants.ts';
+import type {ApplicationStatus,RequirementKey} from './recruitment-constants.ts';
+export {DRIVER_REQUIREMENTS,MAX_DOCUMENT_BYTES,MAX_APPLICATION_BYTES,APPLICATION_STATUSES,STATUS_LABELS};
+export type {ApplicationStatus,RequirementKey};
 
-export const DRIVER_REQUIREMENTS = [
-  {key:'w9', label:'W9', description:'Formulario W9.'},
-  {key:'authority', label:'Operational Authority (MC / DOT)', description:'Documento de autoridad operativa MC / DOT.'},
-  {key:'insurance', label:'Current Insurance', description:'Certificado de seguro vigente con el Certificate holder indicado.'},
-  {key:'voided_check', label:'Voided Check', description:'Cheque anulado.'},
-  {key:'cdl', label:'CDL (Driver License)', description:'Licencia de conducir comercial.'},
-  {key:'registration', label:'Registration', description:'Documento de registro.'},
-] as const;
 export const CERTIFICATE_HOLDER = 'FREIGHTMASTER USA';
 export const CERTIFICATE_ADDRESS = '950 Houston Northcutt Blvd, Mount Pleasant, SC 29464';
-export const MAX_DOCUMENT_BYTES = 3 * 1024 * 1024;
-export const MAX_APPLICATION_BYTES = 19 * 1024 * 1024;
-export const APPLICATION_STATUSES = ['new','reviewing','contacted','closed'] as const;
-export type ApplicationStatus = typeof APPLICATION_STATUSES[number];
-export const STATUS_LABELS:Record<ApplicationStatus,string> = {new:'Nueva',reviewing:'En revisión',contacted:'Contactado',closed:'Cerrada'};
-export type RequirementKey = typeof DRIVER_REQUIREMENTS[number]['key'];
 type DocumentUpload = {kind:RequirementKey;filename:string;mime:string;bytes:Uint8Array};
 type SavedVersion={id:string;kind:RequirementKey;company_id:string;filename:string;mime_type:string;byte_size:number;content:Uint8Array;valid_until:string};
 export type ValidApplication = {name:string;email:string;phone:string;company:string;promotionId:string;documents:DocumentUpload[]};
@@ -29,6 +21,7 @@ export type RecruitmentServices = {
   applicationScope:(action:'view'|'review'|'download')=>Promise<{root:boolean;companyIds:string[]}|null>;
   canAccessApplication:(id:string,action:'review'|'download')=>Promise<boolean>;
   driverIdentity:(request:Request)=>Promise<{id:string}|null>;
+  actorIdentity?:()=>Promise<{kind:'principal'|'admin';id:string|null}|null>;
 };
 class ApplicationError extends Error {
   status:number;
@@ -98,7 +91,7 @@ export async function submitApplication(request:Request,services:RecruitmentServ
     if(requestedPromotion&&!uuidPattern.test(requestedPromotion))throw new ApplicationError('La promoción no es válida.');
     let promotion:{id:string;company_id:string;company_name:string;title_es:string}|null=null;
     if(requestedPromotion){
-      promotion=await services.database.prepare("SELECT p.id,p.company_id,c.name AS company_name,p.title_es FROM promotions p JOIN companies c ON c.id=p.company_id WHERE p.id=? AND p.accepts_applications=1 AND p.status='published' AND (p.starts_on='' OR p.starts_on<=UTC_DATE()) AND (p.ends_on='' OR p.ends_on>=UTC_DATE())").bind(requestedPromotion).first<{id:string;company_id:string;company_name:string;title_es:string}>();
+      promotion=await services.database.prepare("SELECT p.id,p.company_id,c.name AS company_name,p.title_es FROM promotions p JOIN companies c ON c.id=p.company_id WHERE p.id=? AND p.deleted_at IS NULL AND p.accepts_applications=1 AND p.status='published' AND (p.starts_on='' OR p.starts_on<=UTC_DATE()) AND (p.ends_on='' OR p.ends_on>=UTC_DATE())").bind(requestedPromotion).first<{id:string;company_id:string;company_name:string;title_es:string}>();
       if(!promotion)return json({error:'Esta oportunidad ya no recibe postulaciones.'},410);
     }
     const recipient=promotion?.company_id||'freight-master',driver=await services.driverIdentity(request);
@@ -116,33 +109,40 @@ export async function submitApplication(request:Request,services:RecruitmentServ
     const today=new Date().toISOString().slice(0,10);
     if(save)for(const document of application.documents){const until=textField(form,`valid_until_${document.kind}`,10);if(!/^\d{4}-\d{2}-\d{2}$/.test(until)||until<today||Number.isNaN(Date.parse(until)))throw new ApplicationError('Indica la vigencia de cada documento que deseas guardar.');}
     const id=crypto.randomUUID(),created=new Date().toISOString();
-    await services.transaction(async database=>{
+    const tracking=await services.transaction(async database=>{
       const insurance=await database.prepare('SELECT certificate_holder,certificate_address,applications_enabled FROM company_insurance_settings WHERE company_id=?').bind(recipient).first<{certificate_holder:string;certificate_address:string;applications_enabled:number}>();
       if(!insurance||insurance.applications_enabled!==1||!insurance.certificate_holder.trim()||!insurance.certificate_address.trim())throw new ApplicationError('Postulación deshabilitada: faltan los datos oficiales de seguro de la empresa. / Applications disabled: official company insurance details are missing.',409);
-      await database.prepare('INSERT INTO driver_applications(id,name,email,phone,company,status,consented_at,created_at,updated_at,company_id,promotion_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(id,application.name,application.email,application.phone,application.company,'new',created,created,created,recipient,promotion?.id||null).run();
+      const folio=await insertApplicationWithTracking(database,'INSERT INTO driver_applications(id,name,email,phone,company,status,consented_at,created_at,updated_at,company_id,promotion_id,tracking_number) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',[id,application.name,application.email,application.phone,application.company,'new',created,created,created,recipient,promotion?.id||null],recipient,created);
+      await database.prepare('INSERT INTO driver_application_status_history(id,application_id,from_status,to_status,actor_kind,admin_user_id,created_at) VALUES(?,?,NULL,?,\'applicant\',NULL,?)').bind(crypto.randomUUID(),id,'new',created).run();
       for(const document of application.documents){
         const documentId=crypto.randomUUID();
         await database.prepare('INSERT INTO driver_application_documents(id,application_id,kind,filename,mime_type,byte_size,content,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(documentId,id,document.kind,document.filename,document.mime,document.bytes.byteLength,Buffer.from(document.bytes),created).run();
         if(save&&driver){const versionId=crypto.randomUUID(),companyId=document.kind==='insurance'?recipient:'';await database.prepare('INSERT INTO driver_document_versions(id,driver_id,kind,company_id,filename,mime_type,byte_size,content,valid_until,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(versionId,driver.id,document.kind,companyId,document.filename,document.mime,document.bytes.byteLength,Buffer.from(document.bytes),form.get(`valid_until_${document.kind}`),created).run();await database.prepare('INSERT INTO driver_application_document_versions(application_id,document_id,version_id,consented_at) VALUES(?,?,?,?)').bind(id,documentId,versionId,created).run();}
       }
       for(const requirement of DRIVER_REQUIREMENTS){if(application.documents.some(document=>document.kind===requirement.key))continue;const version=saved.get(requirement.key);if(!version)throw new ApplicationError('Falta un documento vigente.',409);const documentId=crypto.randomUUID();await database.prepare('INSERT INTO driver_application_documents(id,application_id,kind,filename,mime_type,byte_size,content,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(documentId,id,version.kind,version.filename,version.mime_type,version.byte_size,Buffer.from(version.content),created).run();await database.prepare('INSERT INTO driver_application_document_versions(application_id,document_id,version_id,consented_at) VALUES(?,?,?,?)').bind(id,documentId,version.id,created).run();}
+      return folio;
     });
-    return json({ok:true,reference:id.toUpperCase()},201);
+    return json({ok:true,reference:tracking},201);
   }catch(error){return json({error:error instanceof ApplicationError?error.message:'No pudimos guardar la solicitud. Tus documentos no se han confirmado; intenta nuevamente.'},error instanceof ApplicationError?error.status:503);}
 }
-export async function listApplications(services:RecruitmentServices,promotionId='',unassigned=false){
+export async function listApplications(services:RecruitmentServices,promotionId='',unassigned=false,filters:{folio?:string;status?:string;company?:string}={}){
   try{
     if(!await services.isAdmin())return json({error:'Acceso restringido.'},403);
     const scope=await services.applicationScope('view');if(!scope)return json({error:'Acceso restringido.'},403);
     if(unassigned&&!scope.root)return json({error:'Acceso restringido.'},403);
     if(promotionId&&!uuidPattern.test(promotionId))return json({error:'Publicación no válida.'},400);
-    let sql='SELECT a.id,a.name,a.email,a.phone,a.company,a.status,a.created_at,a.updated_at,p.title_es AS promotion_title FROM driver_applications a LEFT JOIN promotions p ON p.id=a.promotion_id';const values:unknown[]=[];const where:string[]=[];
+    const folio=filters.folio?.trim().toUpperCase()||'',status=filters.status||'',company=filters.company||'';
+    if(folio&&!TRACKING_PATTERN.test(folio)||status&&!APPLICATION_STATUSES.includes(status as ApplicationStatus)||company&&!['freight-master','fm-logistics'].includes(company))return json({error:'Filtro no válido.'},400);
+    if(company&&!scope.root&&!scope.companyIds.includes(company))return json({error:'Acceso restringido.'},403);
+    let sql='SELECT a.id,a.name,a.email,a.phone,a.company,a.company_id,a.tracking_number,a.status,a.created_at,a.updated_at,p.title_es AS promotion_title FROM driver_applications a LEFT JOIN promotions p ON p.id=a.promotion_id';const values:unknown[]=[];const where:string[]=[];
     where.push(unassigned?'a.company_id IS NULL':'a.company_id IS NOT NULL');
-    if(promotionId){where.push('a.promotion_id=?');values.push(promotionId);}if(!scope.root){if(!scope.companyIds.length)return json({applications:[],documents:[]});where.push('a.company_id IN ('+scope.companyIds.map(()=>'?').join(',')+')');values.push(...scope.companyIds);}if(where.length)sql+=' WHERE '+where.join(' AND ');sql+=' ORDER BY a.created_at DESC LIMIT 100';
+    if(promotionId){where.push('a.promotion_id=?');values.push(promotionId);}if(company){where.push('a.company_id=?');values.push(company);}if(folio){where.push('a.tracking_number=?');values.push(folio);}if(status){where.push('a.status=?');values.push(status);}if(!scope.root){if(!scope.companyIds.length)return json({applications:[],documents:[],history:[],companies:[]});where.push('a.company_id IN ('+scope.companyIds.map(()=>'?').join(',')+')');values.push(...scope.companyIds);}if(where.length)sql+=' WHERE '+where.join(' AND ');sql+=' ORDER BY a.created_at DESC LIMIT 100';
     const applications=await services.database.prepare(sql).bind(...values).all();
     // Binary content is deliberately excluded from list responses.
     const applicationIds=applications.results.map((item)=>String((item as {id:string}).id));const documents=applicationIds.length?await services.database.prepare('SELECT id,application_id,kind,filename,byte_size FROM driver_application_documents WHERE application_id IN ('+applicationIds.map(()=>'?').join(',')+')').bind(...applicationIds).all():{results:[]};
-    return json({applications:applications.results,documents:documents.results,canReviewUnassigned:scope.root});
+    const history=applicationIds.length?await services.database.prepare('SELECT h.application_id,h.from_status,h.to_status,h.actor_kind,h.created_at,u.name AS actor_name FROM driver_application_status_history h LEFT JOIN admin_users u ON u.id=h.admin_user_id WHERE h.application_id IN ('+applicationIds.map(()=>'?').join(',')+') ORDER BY h.created_at,h.id').bind(...applicationIds).all():{results:[]};
+    const reviewScope=await services.applicationScope('review'),downloadScope=await services.applicationScope('download');
+    return json({applications:applications.results,documents:documents.results,history:history.results,companies:scope.root?['fm-logistics','freight-master']:scope.companyIds,reviewCompanies:reviewScope?.root?['fm-logistics','freight-master']:reviewScope?.companyIds||[],downloadCompanies:downloadScope?.root?['fm-logistics','freight-master']:downloadScope?.companyIds||[],canReviewUnassigned:scope.root});
   }catch{return json({error:'No se pudieron cargar las postulaciones.'},503);}
 }
 export async function changeApplicationStatus(request:Request,services:RecruitmentServices){
@@ -152,9 +152,19 @@ export async function changeApplicationStatus(request:Request,services:Recruitme
     const body=await services.readObject(request,1000);
     if(!body||typeof body.id!=='string'||!uuidPattern.test(body.id)||!APPLICATION_STATUSES.includes(body.status as ApplicationStatus))return json({error:'Estado o solicitud no válidos.'},400);
     if(!await services.canAccessApplication(body.id,'review'))return json({error:'Acceso restringido.'},403);
-    const exists=await services.database.prepare('SELECT id FROM driver_applications WHERE id=?').bind(body.id).first();
-    if(!exists)return json({error:'Solicitud no encontrada.'},404);
-    await services.database.prepare('UPDATE driver_applications SET status=?,updated_at=? WHERE id=?').bind(body.status,new Date().toISOString(),body.id).run();
+    const actor=services.actorIdentity?await services.actorIdentity():{kind:'principal' as const,id:null};
+    if(!actor)return json({error:'Acceso restringido.'},403);
+    const found=await services.transaction(async database=>{
+      const current=await database.prepare('SELECT status FROM driver_applications WHERE id=? FOR UPDATE').bind(body.id).first<{status:ApplicationStatus}>();
+      if(!current)return false;
+      if(current.status!==body.status){
+        const changed=new Date().toISOString();
+        await database.prepare('UPDATE driver_applications SET status=?,updated_at=? WHERE id=?').bind(body.status,changed,body.id).run();
+        await database.prepare('INSERT INTO driver_application_status_history(id,application_id,from_status,to_status,actor_kind,admin_user_id,created_at) VALUES(?,?,?,?,?,?,?)').bind(crypto.randomUUID(),body.id,current.status,body.status,actor.kind,actor.id,changed).run();
+      }
+      return true;
+    });
+    if(!found)return json({error:'Solicitud no encontrada.'},404);
     return json({ok:true});
   }catch{return json({error:'No se pudo actualizar el estado.'},503);}
 }
